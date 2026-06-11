@@ -1,0 +1,81 @@
+// Cloudflare Workers config — @erp/api
+// Wrangler v4 — see https://developers.cloudflare.com/workers/wrangler/configuration/
+// M1.2 拆分為 [env.dev]/[env.staging]/[env.production] 三段
+//   - prod 段不帶 ALLOW_DEV_AUTH,避免評審 topRisk #2(dev shortcut 誤開)
+//   - 各環境 secret 用 wrangler secret put 分別設定
+//   - ALLOWED_ORIGINS 各環境獨立設定
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "personal-erp-api",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-06-09",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "erp-db",
+      "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "STORAGE",
+      "bucket_name": "erp-files"
+    }
+  ],
+
+  "vars": {
+    "ENVIRONMENT": "dev",
+    "ALLOW_DEV_AUTH": "true",
+    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173"
+  },
+
+  "observability": {
+    "enabled": true
+  },
+
+  // ============================================================
+  // dev 環境(本地 + wrangler dev)
+  //   - ALLOW_DEV_AUTH=true 開啟 X-Dev-User 短路
+  //   - ACCESS_TEAM_DOMAIN/ACCESS_AUD 為佔位,本地不驗證
+  // ============================================================
+  "env": {
+    "dev": {
+      "vars": {
+        "ENVIRONMENT": "dev",
+        "ALLOW_DEV_AUTH": "true",
+        "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173",
+        "ACCESS_TEAM_DOMAIN": "dev.placeholder",
+        "ACCESS_AUD": "dev-placeholder-aud"
+      }
+    },
+
+    // ============================================================
+    // staging(透過 cloudflared tunnel 連到 Access JWT)
+    //   - ALLOW_DEV_AUTH 預設 false(可手動開啟測試)
+    //   - secrets 透過 wrangler secret put 設定
+    // ============================================================
+    "staging": {
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "ALLOWED_ORIGINS": "https://staging.example.com"
+      }
+    },
+
+    // ============================================================
+    // production
+    //   - 不帶 ALLOW_DEV_AUTH(雙閘永遠不開)
+    //   - secrets 透過 wrangler secret put 設定
+    //   - CI 必須檢查 wrangler secret list 含 ACCESS_AUD
+    // ============================================================
+    "production": {
+      "vars": {
+        "ENVIRONMENT": "production",
+        "ALLOWED_ORIGINS": "https://app.example.com"
+      }
+    }
+  }
+}

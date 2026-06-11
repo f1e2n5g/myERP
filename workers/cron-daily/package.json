@@ -1,0 +1,21 @@
+{
+  "name": "@erp/cron-daily",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev -c ../../wrangler.jsonc",
+    "deploy": "wrangler deploy -c ../../wrangler.jsonc"
+  },
+  "dependencies": {
+    "@erp/core": "workspace:*",
+    "@erp/db": "workspace:*",
+    "@erp/types": "workspace:*",
+    "drizzle-orm": "^0.30.10"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "wrangler": "^4.99.0"
+  }
+}

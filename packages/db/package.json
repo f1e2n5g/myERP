@@ -1,0 +1,29 @@
+{
+  "name": "@erp/db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "migrate:local": "wrangler d1 migrations apply erp-db --local -c ../../wrangler.jsonc",
+    "migrate:remote": "wrangler d1 migrations apply erp-db --remote -c ../../wrangler.jsonc",
+    "seed:local": "wrangler d1 execute erp-db --local -c ../../wrangler.jsonc --file=./seed.sql",
+    "studio": "drizzle-kit studio"
+  },
+  "dependencies": {
+    "@erp/types": "workspace:*",
+    "drizzle-orm": "^0.30.10"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240605.0",
+    "drizzle-kit": "^0.21.4",
+    "typescript": "^5.4.5",
+    "wrangler": "^4.99.0"
+  }
+}

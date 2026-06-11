@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+build/
+.wrangler/
+.miniflare/
+
+# env
+.env
+.env.local
+.dev.vars
+.dev.vars.*
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# misc
+coverage/
+.turbo/
+*.tsbuildinfo

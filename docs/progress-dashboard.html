@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>個人 ERP — 進度儀表板</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #11151c; --panel2: #161b25; --line: #1f2632;
+    --text: #e6edf3; --muted: #8b95a5; --accent: #7c9cff;
+    --ok: #4ade80; --warn: #fbbf24; --skip: #6b7280; --next: #f472b6; --debt: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  header { padding: 28px 32px 12px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  main { padding: 24px 32px 64px; max-width: 1280px; margin: 0 auto; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 28px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .kpi.ok .value { color: var(--ok); }
+  .kpi.next .value { color: var(--next); }
+  .kpi.debt .value { color: var(--debt); }
+  .kpi.warn .value { color: var(--warn); }
+  section { margin-bottom: 32px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 14px; }
+  .phases { display: flex; flex-direction: column; gap: 10px; }
+  .phase { display: grid; grid-template-columns: 88px 1fr 120px; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .phase .tag { font-size: 12px; font-weight: 600; text-align: center; padding: 4px 8px; border-radius: 6px; }
+  .tag.ok { background: rgba(74,222,128,0.12); color: var(--ok); }
+  .tag.skip { background: rgba(107,114,128,0.18); color: var(--skip); }
+  .tag.next { background: rgba(244,114,182,0.14); color: var(--next); }
+  .tag.partial { background: rgba(251,191,36,0.14); color: var(--warn); }
+  .phase .body strong { display: block; margin-bottom: 2px; }
+  .phase .body span { color: var(--muted); font-size: 12px; }
+  .phase .bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+  .phase .bar > div { height: 100%; background: var(--ok); }
+  .overall { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-bottom: 28px; }
+  .overall .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .overall .row strong { font-size: 18px; }
+  .overall .row span { color: var(--muted); font-size: 12px; }
+  .overall .bar { height: 10px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
+  .overall .bar > div { height: 100%; background: linear-gradient(90deg, #4ade80, #7c9cff); width: 87.5%; }
+  .overall .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .overall .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .mod { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+  .mod h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
+  .mod .files { color: var(--muted); font-size: 12px; }
+  .mod ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: #c2cad6; }
+  .mod li { margin: 2px 0; }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .twocol { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .card h3 { margin: 0 0 12px; font-size: 14px; }
+  .card.debt h3 { color: var(--debt); }
+  .card.next h3 { color: var(--next); }
+  .card ol, .card ul { margin: 0; padding-left: 20px; font-size: 13px; }
+  .card li { margin: 6px 0; }
+  .card code { background: var(--panel2); padding: 1px 6px; border-radius: 4px; font-size: 12px; color: #c8d4ea; }
+  .tree { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.7; color: #c2cad6; white-space: pre; overflow-x: auto; }
+  .tree .d { color: #7c9cff; }
+  .tree .f { color: #4ade80; }
+  .tree .c { color: #fbbf24; }
+</style>
+</head>
+<body>
+<header>
+  <h1>個人 ERP — 進度儀表板</h1>
+  <div class="sub">Cloudflare 全家桶 / pnpm monorepo / Wrangler v4 / Hono + React · 擷取自 README + docs/</div>
+</header>
+<main>
+  <div class="overall">
+    <div class="row"><strong>整體進度</strong><span>7 / 8 主階段完成（87.5%）</span></div>
+    <div class="bar"><div></div></div>
+    <div class="legend">
+      <span><i style="background:#4ade80"></i>完成</span>
+      <span><i style="background:#fbbf24"></i>部分 / 進行中</span>
+      <span><i style="background:#6b7280"></i>跳過</span>
+      <span><i style="background:#f472b6"></i>下一條主線</span>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi ok"><div class="label">完成 Phase</div><div class="value">7</div></div>
+    <div class="kpi skip"><div class="label">跳過</div><div class="value">1</div></div>
+    <div class="kpi warn"><div class="label">M1 改造</div><div class="value">DB ✅ / AI ⏳</div></div>
+    <div class="kpi next"><div class="label">候選主線</div><div class="value">A 或 B</div></div>
+    <div class="kpi debt"><div class="label">技術債</div><div class="value">3 項</div></div>
+  </div>
+
+  <section>
+    <h2>Phase 時間線</h2>
+    <div class="phases">
+      <div class="phase"><div class="tag ok">P0</div><div class="body"><strong>地基</strong><span>monorepo / wrangler / Hono / React Vite / D1 連線</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P1</div><div class="body"><strong>淨值總覽</strong><span>帳戶 / 交易 / 資產 CRUD + 儀表板</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P2</div><div class="body"><strong>投資 / 期權風控</strong><span>部位 + 多腿 + BS + 風險規則 + 快照/告警 + Yahoo 報價 + 真實 option chain + IV</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P2.5</div><div class="body"><strong>cron-market</strong><span>自動盤中風控</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P3</div><div class="body"><strong>日誌 + 知識 + 檔案</strong><span>R2 上傳 + 標籤正規化</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag skip">P4</div><div class="body"><strong>命理</strong><span>跳過,不在本輪範圍</span></div><div class="bar"><div style="width:0%;background:var(--skip)"></div></div></div>
+      <div class="phase"><div class="tag ok">P5</div><div class="body"><strong>AI 助理層（唯讀）</strong><span>tool calling + 對話滾動摘要（M3 規格多項未驗證）</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P6</div><div class="body"><strong>整合儀表板</strong><span>30 天淨值曲線 + 跨模組快覽 + AI 對話抽屜</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag ok">P6.5</div><div class="body"><strong>cron-daily</strong><span>每日淨值快照（讓 30 天線圖變真實）；wrangler v4 + jsonc 統一</span></div><div class="bar"><div style="width:100%"></div></div></div>
+      <div class="phase"><div class="tag partial">M1</div><div class="body"><strong>多租戶改造（DB 層）</strong><span>0006 migration + ADR 15 決策 · M1.3 AI/RAG 隔離尚未收尾</span></div><div class="bar"><div style="width:60%;background:var(--warn)"></div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>模組 × 對應檔案</h2>
+    <div class="modules">
+      <div class="mod"><h3>財務記帳 <span class="tag ok" style="font-size:11px">P1</span></h3><div class="files">3 個前端頁面 · accounts/transactions</div><ul><li>Accounts.tsx</li><li>Transactions.tsx</li><li>Dashboard.tsx</li></ul></div>
+      <div class="mod"><h3>投資 / 期權風控 <span class="tag ok" style="font-size:11px">P2</span></h3><div class="files">positions.ts / risk.ts · cron-market</div><ul><li>Positions.tsx</li><li>Risk.tsx</li><li>option chain + IV 計算</li></ul></div>
+      <div class="mod"><h3>財產 / 淨值 <span class="tag ok" style="font-size:11px">P1</span></h3><div class="files">Assets.tsx · networth_history 表</div><ul><li>30 天淨值曲線</li><li>資產 CRUD</li></ul></div>
+      <div class="mod"><h3>日誌 / 日記 <span class="tag ok" style="font-size:11px">P3</span></h3><div class="files">journal.ts (16KB) · 標籤正規化</div><ul><li>Journal.tsx</li><li>Markdown 編輯</li><li>語意搜尋（待）</li></ul></div>
+      <div class="mod"><h3>知識 / 檔案 <span class="tag ok" style="font-size:11px">P3</span></h3><div class="files">R2 上傳 + D1 metadata</div><ul><li>Notes.tsx</li><li>Files.tsx</li><li>前端直傳 R2</li></ul></div>
+      <div class="mod"><h3>命理 <span class="tag skip" style="font-size:11px">P4</span></h3><div class="files">charts.ts · 0004_phase4_mystical.sql</div><ul><li>Charts.tsx（已存在）</li><li>本輪跳過</li></ul></div>
+      <div class="mod"><h3>AI 助理（唯讀） <span class="tag ok" style="font-size:11px">P5</span></h3><div class="files">assistant.ts (25KB) · ChatDrawer.tsx</div><ul><li>tool calling 迴圈</li><li>對話滾動摘要</li><li>embeddings.ts</li></ul></div>
+      <div class="mod"><h3>排程 <span class="tag ok" style="font-size:11px">P2.5/P6.5</span></h3><div class="files">cron-market / cron-daily</div><ul><li>盤中風控</li><li>每日淨值快照</li></ul></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>倉庫結構</h2>
+    <div class="tree">.
+<span class="d">├── apps/</span>
+│   <span class="d">└── web/</span>                  <span class="c"># React + Vite 前端</span>
+<span class="d">├── workers/</span>
+│   <span class="d">├── api/</span>                <span class="c"># Hono API Worker</span>
+│   <span class="d">├── cron-market/</span>        <span class="c"># 盤中報價 + 風控</span>
+│   <span class="d">└── cron-daily/</span>         <span class="c"># 每日淨值快照</span>
+<span class="d">├── packages/</span>
+│   <span class="d">├── core/</span>               <span class="c"># 淨值計算、貨幣轉換、共用邏輯</span>
+│   <span class="d">├── db/</span>                 <span class="c"># Drizzle ORM + D1 schema + 7 個 migrations</span>
+│   <span class="d">└── types/</span>              <span class="c"># 共用 TS 型別</span>
+<span class="d">├── docs/</span>
+│   ├── CLOUDFLARE_SETUP.md
+│   ├── M1_ADR.md             <span class="c"># 多租戶改造 15 個決策</span>
+│   ├── MINIMAX_VERIFICATION.md
+│   └── PHASE_5_NEXT_STEPS.md <span class="c"># Vectorize vs 寫入類工具</span>
+<span class="d">├── scripts/</span>
+│   └── verify-m3.mjs         <span class="c"># M3 規格驗證</span>
+├── wrangler.jsonc
+├── pnpm-workspace.yaml
+└── 個人ERP系統_架構規劃書.md</div>
+  </section>
+
+  <section>
+    <h2>技術債 & 下一條主線</h2>
+    <div class="twocol">
+      <div class="card debt">
+        <h3>⚠ 技術債（3 項）</h3>
+        <ol>
+          <li><code>wrangler.jsonc</code> 仍是單環境,未按 M1 ADR 決策 10/15 拆 <code>[env.dev|staging|production]</code> 三段</li>
+          <li>M1.3 衝刺範圍(DB+AI+embeddings+RAG)尚未收尾,缺 0-tolerance grep gate 與跨租戶 E2E</li>
+          <li>M3 規格驗證(<code>verify-m3.mjs</code>)大部分欄位未勾,Workers AI 綁定方案是否支援 tool calling 未確認</li>
+        </ol>
+      </div>
+      <div class="card next">
+        <h3>→ 候選主線（PHASE_5_NEXT_STEPS.md 推薦 A）</h3>
+        <ul>
+          <li><strong>A. Vectorize 語意記憶</strong>（推薦）— 6 個 PR,read-only 零風險,鋪路後續投資筆記/命理/知識檔案</li>
+          <li><strong>B. 寫入類工具 + 二次確認 UI</strong> — 2-3 個 PR-cycle,需改前端 + 兩個 endpoint,中高風險</li>
+          <li>順序：先做完 M1 環境拆分 → 跑 grep gate → 開 A 第一個 PR（wrangler binding）</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

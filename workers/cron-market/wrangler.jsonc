@@ -1,0 +1,30 @@
+// Cloudflare Workers config — @erp/cron-market
+// Wrangler v4 — see https://developers.cloudflare.com/workers/wrangler/configuration/
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "personal-erp-cron-market",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-06-09",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 盤中排程:美東 9:30 - 16:00 = UTC 13:30 - 21:00,週一到週五
+  // 每 15 分鐘一次 → cron 寫法涵蓋該時段
+  // 寫法: 分鐘 時 日 月 週幾
+  // 13-21 時,每 15 分(0,15,30,45),週一到週五(1-5)
+  "triggers": {
+    "crons": ["*/15 13-21 * * 1-5"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "erp-db",
+      "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

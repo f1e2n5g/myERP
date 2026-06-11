@@ -1,0 +1,28 @@
+{
+  "name": "personal-erp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "個人 ERP 系統 - Cloudflare 原生 Serverless monorepo",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev:api": "pnpm --filter @erp/api dev",
+    "dev:web": "pnpm --filter @erp/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @erp/db generate",
+    "db:migrate:local": "pnpm --filter @erp/db migrate:local",
+    "db:migrate:remote": "pnpm --filter @erp/db migrate:remote",
+    "db:seed:local": "pnpm --filter @erp/db seed:local",
+    "db:studio": "pnpm --filter @erp/db studio",
+    "verify:m3": "node scripts/verify-m3.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "tsx": "^4.10.0",
+    "wrangler": "^4.99.0"
+  }
+}

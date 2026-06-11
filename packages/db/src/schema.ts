@@ -1,0 +1,457 @@
+import { sqliteTable, text, integer, real, index, primaryKey } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+
+// === Users(M1.1 多租戶) ===
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  plan: text('plan').notNull().default('free'),
+  isSystem: integer('is_system').notNull().default(0),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// 帳戶
+export const accounts = sqliteTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    bank: text('bank'),
+    currency: text('currency').notNull(),
+    type: text('type').notNull(),
+    balance: real('balance').notNull().default(0),
+    isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    archivedIdx: index('accounts_archived_idx').on(t.isArchived),
+    userIdx: index('accounts_user_idx').on(t.userId),
+  }),
+);
+
+// 交易
+export const transactions = sqliteTable(
+  'transactions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    date: text('date').notNull(),
+    amount: real('amount').notNull(),
+    currency: text('currency').notNull(),
+    direction: text('direction').notNull(),
+    category: text('category').notNull(),
+    merchant: text('merchant'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    accountIdx: index('tx_account_idx').on(t.accountId),
+    dateIdx: index('tx_date_idx').on(t.date),
+    userIdx: index('transactions_user_idx').on(t.userId),
+    userDateIdx: index('transactions_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+// 資產
+export const assets = sqliteTable(
+  'assets',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    category: text('category').notNull(),
+    cost: real('cost').notNull().default(0),
+    acquiredAt: text('acquired_at'),
+    currentValue: real('current_value').notNull(),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    categoryIdx: index('assets_category_idx').on(t.category),
+    userIdx: index('assets_user_idx').on(t.userId),
+  }),
+);
+
+// 淨值歷史
+export const networthHistory = sqliteTable(
+  'networth_history',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    date: text('date').notNull(),
+    totalValue: real('total_value').notNull(),
+    breakdownJson: text('breakdown_json').notNull(),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userDateIdx: index('networth_history_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+// === Phase 2 ===
+
+export type OptionAction = 'buy' | 'sell';
+export type OptionType = 'call' | 'put';
+export type PositionStatus = 'open' | 'closed' | 'expired' | 'assigned';
+
+export const positions = sqliteTable(
+  'positions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    symbol: text('symbol').notNull(),
+    strategy: text('strategy').notNull(),
+    status: text('status').notNull().default('open'),
+    openedAt: text('opened_at').notNull(),
+    closedAt: text('closed_at'),
+    netPremium: real('net_premium').notNull(),
+    contracts: integer('contracts').notNull().default(1),
+    underlyingPriceAtOpen: real('underlying_price_at_open'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    symbolIdx: index('positions_symbol_idx').on(t.symbol),
+    statusIdx: index('positions_status_idx').on(t.status),
+    userIdx: index('positions_user_idx').on(t.userId),
+    userStatusIdx: index('positions_user_status_idx').on(t.userId, t.status),
+  }),
+);
+
+export const optionLegs = sqliteTable(
+  'option_legs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    positionId: text('position_id')
+      .notNull()
+      .references(() => positions.id, { onDelete: 'cascade' }),
+    legIndex: integer('leg_index').notNull(),
+    action: text('action').notNull(),
+    optionType: text('option_type').notNull(),
+    strike: real('strike').notNull(),
+    expiry: text('expiry').notNull(),
+    premium: real('premium').notNull(),
+    quantity: integer('quantity').notNull().default(1),
+  },
+  (t) => ({
+    positionIdx: index('legs_position_idx').on(t.positionId),
+    userIdx: index('option_legs_user_idx').on(t.userId),
+  }),
+);
+
+export const riskSnapshots = sqliteTable(
+  'risk_snapshots',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    positionId: text('position_id')
+      .notNull()
+      .references(() => positions.id, { onDelete: 'cascade' }),
+    ts: text('ts').notNull(),
+    underlyingPrice: real('underlying_price').notNull(),
+    netPnl: real('net_pnl').notNull(),
+    marginRequirement: real('margin_requirement').notNull().default(0),
+    marginRatio: real('margin_ratio').notNull().default(0),
+    dte: integer('dte').notNull(),
+    breachedRules: text('breached_rules').notNull().default('[]'),
+    legsJson: text('legs_json').notNull(),
+  },
+  (t) => ({
+    positionIdx: index('snapshots_position_idx').on(t.positionId),
+    tsIdx: index('snapshots_ts_idx').on(t.ts),
+    userIdx: index('risk_snapshots_user_idx').on(t.userId),
+  }),
+);
+
+export const riskAlerts = sqliteTable(
+  'risk_alerts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    positionId: text('position_id')
+      .notNull()
+      .references(() => positions.id, { onDelete: 'cascade' }),
+    ts: text('ts').notNull(),
+    severity: text('severity').notNull(),
+    rule: text('rule').notNull(),
+    message: text('message').notNull(),
+    snapshotId: text('snapshot_id'),
+    acknowledged: integer('acknowledged', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+  },
+  (t) => ({
+    positionIdx: index('alerts_position_idx').on(t.positionId),
+    tsIdx: index('alerts_ts_idx').on(t.ts),
+    ackIdx: index('alerts_ack_idx').on(t.acknowledged),
+    userIdx: index('risk_alerts_user_idx').on(t.userId),
+    userAckIdx: index('risk_alerts_user_ack_idx').on(t.userId, t.acknowledged),
+  }),
+);
+
+export const quoteCache = sqliteTable('quote_cache', {
+  symbol: text('symbol').primaryKey(),
+  price: real('price').notNull(),
+  source: text('source').notNull(),
+  ts: text('ts').notNull(),
+  raw: text('raw'),
+});
+
+// === Phase 3 ===
+
+export const tags = sqliteTable(
+  'tags',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    color: text('color'),
+  },
+  (t) => ({
+    userNameIdx: index('tags_user_name_idx').on(t.userId, t.name),
+    userIdx: index('tags_user_idx').on(t.userId),
+  }),
+);
+
+export const journalEntries = sqliteTable(
+  'journal_entries',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    date: text('date').notNull(),
+    contentMd: text('content_md').notNull(),
+    mood: integer('mood'),
+    weather: text('weather'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    dateIdx: index('journal_date_idx').on(t.date),
+    userIdx: index('journal_entries_user_idx').on(t.userId),
+    userDateIdx: index('journal_entries_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+export const journalEntryTags = sqliteTable(
+  'journal_entry_tags',
+  {
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    entryId: text('entry_id')
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => ({
+    pk: index('journal_tag_pk').on(t.entryId, t.tagId),
+    userIdx: index('journal_entry_tags_user_idx').on(t.userId),
+  }),
+);
+
+export const notes = sqliteTable(
+  'notes',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    contentMd: text('content_md').notNull(),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    titleIdx: index('notes_title_idx').on(t.title),
+    userIdx: index('notes_user_idx').on(t.userId),
+  }),
+);
+
+export const noteTags = sqliteTable(
+  'note_tags',
+  {
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    noteId: text('note_id')
+      .notNull()
+      .references(() => notes.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => ({
+    pk: index('note_tag_pk').on(t.noteId, t.tagId),
+    userIdx: index('note_tags_user_idx').on(t.userId),
+  }),
+);
+
+export const files = sqliteTable(
+  'files',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    r2Key: text('r2_key').notNull().unique(),
+    filename: text('filename').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    linkedModule: text('linked_module'),
+    linkedId: text('linked_id'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    moduleIdx: index('files_module_idx').on(t.linkedModule, t.linkedId),
+    userIdx: index('files_user_idx').on(t.userId),
+  }),
+);
+
+export const fileTags = sqliteTable(
+  'file_tags',
+  {
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    fileId: text('file_id')
+      .notNull()
+      .references(() => files.id, { onDelete: 'cascade' }),
+    tagId: text('tag_id')
+      .notNull()
+      .references(() => tags.id, { onDelete: 'cascade' }),
+  },
+  (t) => ({
+    pk: index('file_tag_pk').on(t.fileId, t.tagId),
+    userIdx: index('file_tags_user_idx').on(t.userId),
+  }),
+);
+
+// === Phase 5 ===
+
+export const conversations = sqliteTable(
+  'conversations',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    summary: text('summary'),
+    summarizedThroughId: text('summarized_through_id'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    updatedIdx: index('conv_updated_idx').on(t.updatedAt),
+    userIdx: index('conversations_user_idx').on(t.userId),
+  }),
+);
+
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    toolCallsJson: text('tool_calls_json'),
+    toolCallId: text('tool_call_id'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    convIdx: index('msg_conv_idx').on(t.conversationId),
+    userIdx: index('messages_user_idx').on(t.userId),
+  }),
+);
+
+export const toolAudit = sqliteTable(
+  'tool_audit',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    conversationId: text('conversation_id').notNull(),
+    toolName: text('tool_name').notNull(),
+    argsJson: text('args_json').notNull(),
+    resultJson: text('result_json'),
+    status: text('status').notNull(),
+    ts: text('ts').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    tsIdx: index('audit_ts_idx').on(t.ts),
+    userIdx: index('tool_audit_user_idx').on(t.userId),
+  }),
+);
+
+// profile(M1.1 拆為複合 PK;FX rates 等全域值在 system_profile)
+export const profile = sqliteTable(
+  'profile',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    valueJson: text('value_json').notNull(),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.key] }),
+    userIdx: index('profile_user_idx').on(t.userId),
+  }),
+);
+
+// system_profile(FX rates 等全域 key-value)
+export const systemProfile = sqliteTable('system_profile', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// === Phase 4 ===
+
+export const charts = sqliteTable(
+  'charts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    type: text('type').notNull(),
+    name: text('name').notNull(),
+    birthDatetime: text('birth_datetime').notNull(),
+    timezone: text('timezone').notNull().default('Asia/Taipei'),
+    location: text('location'),
+    latitude: real('latitude'),
+    longitude: real('longitude'),
+    gender: text('gender').notNull().default('male'),
+    chartDataJson: text('chart_data_json').notNull(),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    typeIdx: index('charts_type_idx').on(t.type),
+    userIdx: index('charts_user_idx').on(t.userId),
+    userTypeIdx: index('charts_user_type_idx').on(t.userId, t.type),
+  }),
+);
+
+export const readings = sqliteTable(
+  'readings',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    chartId: text('chart_id')
+      .notNull()
+      .references(() => charts.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull(),
+    period: text('period'),
+    title: text('title').notNull(),
+    interpretationMd: text('interpretation_md').notNull(),
+    modelUsed: text('model_used'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    chartIdx: index('readings_chart_idx').on(t.chartId),
+    scopeIdx: index('readings_scope_idx').on(t.scope),
+    userIdx: index('readings_user_idx').on(t.userId),
+  }),
+);

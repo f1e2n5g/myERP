@@ -1,0 +1,602 @@
+// M1.3 + M1.4 完整版 routes:每個 handler 從 c.get('user').sub 拿 userId,傳給 repo
+// M1.4: 所有 POST/PATCH 套 zod 驗證,失敗回 400 + issues
+import { Hono } from 'hono';
+import { computeNetWorth, computeMonthlyCashflow } from '@erp/core';
+import {
+  SchemaError,
+  parseCreateAccount, parseUpdateAccount,
+  parseCreateTransaction,
+  parseCreateAsset, parseUpdateAsset,
+  parseCreatePosition, parseUpdatePosition,
+  parseCreateJournal, parseUpdateJournal,
+  parseCreateNote, parseUpdateNote,
+  parseCreateFileUpload,
+  parseCreateChart, parseUpdateChart, parseCreateReading,
+  parseChatRequest, parseRiskRunRequest,
+} from '@erp/types';
+import * as repo from './repo.js';
+import * as positions from './positions.js';
+import { runRiskCheckForAll, runRiskCheckForPosition, listAlerts } from './risk.js';
+import * as journal from './journal.js';
+import * as charts from './charts.js';
+import type { Env } from './types.js';
+import { authMiddleware, type AuthVariables } from './middleware/auth.js';
+import { corsMiddleware } from './middleware/cors.js';
+import * as embeddings from './embeddings.js';
+import * as assistant from './assistant.js';
+import { rateLimitMiddleware } from './middleware/rateLimit.js';
+import { getBalanceReconciliation, reconcileBalance } from './reconcile.js';
+
+const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
+
+app.use('/*', corsMiddleware);
+app.use('/*', authMiddleware);
+app.use('/*', rateLimitMiddleware);
+
+// helper:parse 失敗回 400
+function parseOr400<T>(fn: (i: unknown) => T, input: unknown): T | Response {
+  try {
+    return fn(input);
+  } catch (e) {
+    if (e instanceof SchemaError) {
+      return new Response(JSON.stringify({ error: 'validation_failed', issues: e.issues }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw e;
+  }
+}
+
+app.get('/api/health', (c) =>
+  c.json({ ok: true, ts: new Date().toISOString() }),
+);
+
+// === Accounts ===
+app.get('/api/accounts', async (c) => {
+  const userId = c.get('user').sub;
+  const data = await repo.listAccounts(c.env.DB, userId);
+  return c.json({ data });
+});
+
+app.post('/api/accounts', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateAccount, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const acc = await repo.createAccount(c.env.DB, userId, parsed);
+  return c.json({ data: acc }, 201);
+});
+
+app.patch('/api/accounts/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdateAccount, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const acc = await repo.updateAccount(c.env.DB, userId, id, parsed);
+  if (!acc) return c.json({ error: 'not found' }, 404);
+  return c.json({ data: acc });
+});
+
+app.delete('/api/accounts/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await repo.deleteAccount(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+// M2.4: 餘額對帳(從交易明細 sum,與 accounts.balance 對比)
+app.get('/api/accounts/:id/balance-check', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const r = await getBalanceReconciliation(c.env.DB, userId, id);
+  if (!r) return c.json({ error: 'not found' }, 404);
+  return c.json({ data: r });
+});
+
+// M2.4: 主動修正 accounts.balance 為交易 sum
+app.post('/api/accounts/:id/reconcile', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const r = await reconcileBalance(c.env.DB, userId, id);
+  if (!r) return c.json({ error: 'not found' }, 404);
+  return c.json({ data: r });
+});
+
+// === Transactions ===
+app.get('/api/transactions', async (c) => {
+  const userId = c.get('user').sub;
+  const accountId = c.req.query('accountId');
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined;
+  const data = await repo.listTransactions(c.env.DB, userId, { accountId, limit });
+  return c.json({ data });
+});
+
+app.post('/api/transactions', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateTransaction, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const tx = await repo.createTransaction(c.env.DB, userId, parsed);
+  return c.json({ data: tx }, 201);
+});
+
+app.delete('/api/transactions/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await repo.deleteTransaction(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+// === Assets ===
+app.get('/api/assets', async (c) => {
+  const userId = c.get('user').sub;
+  const data = await repo.listAssets(c.env.DB, userId);
+  return c.json({ data });
+});
+
+app.post('/api/assets', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateAsset, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  // 補 acquiredAt:schema 允許 null,types 預設空字串
+  const assetInput = {
+    ...parsed,
+    acquiredAt: parsed.acquiredAt ?? '',
+  };
+  const asset = await repo.createAsset(c.env.DB, userId, assetInput);
+  return c.json({ data: asset }, 201);
+});
+
+app.patch('/api/assets/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdateAsset, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const asset = await repo.updateAsset(c.env.DB, userId, id, parsed);
+  if (!asset) return c.json({ error: 'not found' }, 404);
+  return c.json({ data: asset });
+});
+
+app.delete('/api/assets/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await repo.deleteAsset(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+// === Dashboard 聚合 ===
+app.get('/api/dashboard', async (c) => {
+  const userId = c.get('user').sub;
+  const [accounts, assets, transactions, openPositions, alerts, recentJournal, recentNotes] =
+    await Promise.all([
+      repo.listAccounts(c.env.DB, userId),
+      repo.listAssets(c.env.DB, userId),
+      repo.listTransactions(c.env.DB, userId, { limit: 500 }),
+      positions.listPositions(c.env.DB, userId, { status: 'open' }),
+      listAlerts(c.env.DB, userId, { acknowledged: false, limit: 5 }),
+      journal.listJournal(c.env.DB, userId, { limit: 3 }),
+      journal.listNotes(c.env.DB, userId, { limit: 3 }),
+    ]);
+
+  const networth = computeNetWorth(accounts, assets);
+  const cashflow = computeMonthlyCashflow(transactions, 6);
+
+  const today = new Date();
+  const dailyNet: Array<{ date: string; value: number }> = [];
+  let useRealHistory = false;
+  try {
+    const { getDb, schema } = await import('@erp/db');
+    const { and, gte, asc, eq } = await import('drizzle-orm');
+    const db = getDb(c.env.DB);
+    const thirtyDaysAgoStr = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    const rows = await db
+      .select({ date: schema.networthHistory.date, value: schema.networthHistory.totalValue })
+      .from(schema.networthHistory)
+      .where(
+        and(
+          eq(schema.networthHistory.userId, userId),
+          gte(schema.networthHistory.date, thirtyDaysAgoStr),
+        ),
+      )
+      .orderBy(asc(schema.networthHistory.date))
+      .all();
+    if (rows.length >= 2) {
+      const byDate = new Map(rows.map((r) => [r.date, r.value]));
+      const startMs = new Date(thirtyDaysAgoStr).getTime();
+      const endMs = today.getTime();
+      let lastValue: number | null = null;
+      for (let ms = startMs; ms <= endMs; ms += 24 * 60 * 60 * 1000) {
+        const dStr = new Date(ms).toISOString().slice(0, 10);
+        if (byDate.has(dStr)) lastValue = byDate.get(dStr)!;
+        if (lastValue !== null) dailyNet.push({ date: dStr, value: lastValue });
+      }
+      if (dailyNet.length >= 2) useRealHistory = true;
+    }
+  } catch (e) {
+    console.warn(`[dashboard] networth_history read failed, fallback to estimate: ${String(e)}`);
+  }
+
+  if (!useRealHistory) {
+    const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const baselineNet = networth.total;
+    const recentTx = transactions.filter((t) => new Date(t.date) >= thirtyDaysAgo);
+    const { toTWD } = await import('@erp/core');
+    let cumulativeDelta = 0;
+    for (let i = 30; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 24 * 60 * 60 * 1000);
+      const dStr = d.toISOString().slice(0, 10);
+      const dayTx = recentTx.filter((t) => t.date === dStr);
+      const dayNet = dayTx.reduce((acc, t) => {
+        const inTwd = toTWD(t.amount, t.currency);
+        return acc + (t.direction === 'income' ? inTwd : t.direction === 'expense' ? -inTwd : 0);
+      }, 0);
+      cumulativeDelta += dayNet;
+      dailyNet.push({ date: dStr, value: baselineNet - cumulativeDelta });
+    }
+  }
+
+  return c.json({
+    data: {
+      networth,
+      cashflow,
+      netWorth30d: dailyNet,
+      counts: {
+        accounts: accounts.filter((a) => !a.isArchived).length,
+        assets: assets.length,
+        transactions: transactions.length,
+        openPositions: openPositions.length,
+        unackAlerts: alerts.length,
+      },
+      unackAlerts: alerts,
+      recentJournal: recentJournal.map((e) => ({
+        id: e.id,
+        date: e.date,
+        contentMd: e.contentMd.slice(0, 150),
+        tags: e.tags,
+      })),
+      recentNotes: recentNotes.map((n) => ({
+        id: n.id,
+        title: n.title,
+        contentMd: n.contentMd.slice(0, 150),
+        updatedAt: n.updatedAt,
+      })),
+    },
+  });
+});
+
+// === Phase 2: Positions ===
+app.get('/api/positions', async (c) => {
+  const userId = c.get('user').sub;
+  const status = c.req.query('status') as 'open' | 'closed' | 'expired' | 'assigned' | undefined;
+  const data = await positions.listPositions(c.env.DB, userId, { status });
+  return c.json({ data });
+});
+
+app.get('/api/positions/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const pos = await positions.getPosition(c.env.DB, userId, id);
+  if (!pos) return c.json({ error: 'not found' }, 404);
+  const legs = await positions.getLegsForPosition(c.env.DB, userId, id);
+  return c.json({ data: { ...pos, legs } });
+});
+
+app.post('/api/positions', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreatePosition, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await positions.createPosition(c.env.DB, userId, parsed);
+  return c.json({ data }, 201);
+});
+
+app.patch('/api/positions/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdatePosition, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await positions.updatePosition(c.env.DB, userId, id, parsed);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  return c.json({ data });
+});
+
+app.delete('/api/positions/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await positions.deletePosition(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+// === Phase 2: Risk ===
+app.post('/api/risk/run', async (c) => {
+  const userId = c.get('user').sub;
+  const raw = await c.req.json().catch(() => ({}));
+  const parsed = parseOr400(parseRiskRunRequest, raw);
+  if (parsed instanceof Response) return parsed;
+  if (parsed.positionId) {
+    const result = await runRiskCheckForPosition(c.env.DB, userId, parsed.positionId);
+    return c.json({ data: result });
+  }
+  const result = await runRiskCheckForAll(c.env.DB);
+  return c.json({ data: result });
+});
+
+app.get('/api/risk/alerts', async (c) => {
+  const userId = c.get('user').sub;
+  const ack = c.req.query('acknowledged');
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined;
+  const acknowledged =
+    ack === 'true' ? true : ack === 'false' ? false : undefined;
+  const data = await listAlerts(c.env.DB, userId, { acknowledged, limit });
+  return c.json({ data });
+});
+
+app.post('/api/risk/alerts/:id/ack', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const { getDb, schema } = await import('@erp/db');
+  const { and, eq } = await import('drizzle-orm');
+  const db = getDb(c.env.DB);
+  await db
+    .update(schema.riskAlerts)
+    .set({ acknowledged: true })
+    .where(and(eq(schema.riskAlerts.userId, userId), eq(schema.riskAlerts.id, id)));
+  return c.json({ ok: true });
+});
+
+// === Phase 3: Journal / Notes / Files ===
+app.get('/api/journal', async (c) => {
+  const userId = c.get('user').sub;
+  const q = c.req.query('q');
+  const semantic = c.req.query('semantic') === 'true';
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined;
+  if (semantic && q) {
+    const data = await embeddings.search(c.env.DB, c.env, userId, q, {
+      topK: limit ?? 20,
+      source: 'journal',
+    });
+    return c.json({ data, mode: 'semantic' });
+  }
+  const data = await journal.listJournal(c.env.DB, userId, { q, limit });
+  return c.json({ data, mode: 'keyword' });
+});
+
+app.post('/api/journal', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateJournal, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await journal.createJournal(c.env.DB, userId, parsed);
+  c.executionCtx.waitUntil(embeddings.syncJournalEntry(c.env.DB, c.env, userId, data.id));
+  return c.json({ data }, 201);
+});
+
+app.patch('/api/journal/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdateJournal, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await journal.updateJournal(c.env.DB, userId, id, parsed);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  c.executionCtx.waitUntil(embeddings.syncJournalEntry(c.env.DB, c.env, userId, data.id));
+  return c.json({ data });
+});
+
+app.delete('/api/journal/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await journal.deleteJournal(c.env.DB, userId, id);
+  c.executionCtx.waitUntil(embeddings.removeJournalEntry(c.env, id));
+  return c.json({ ok: true });
+});
+
+app.get('/api/notes', async (c) => {
+  const userId = c.get('user').sub;
+  const q = c.req.query('q');
+  const semantic = c.req.query('semantic') === 'true';
+  const limit = c.req.query('limit') ? Number(c.req.query('limit')) : undefined;
+  if (semantic && q) {
+    const data = await embeddings.search(c.env.DB, c.env, userId, q, {
+      topK: limit ?? 20,
+      source: 'note',
+    });
+    return c.json({ data, mode: 'semantic' });
+  }
+  const data = await journal.listNotes(c.env.DB, userId, { q, limit });
+  return c.json({ data, mode: 'keyword' });
+});
+
+app.post('/api/notes', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateNote, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await journal.createNote(c.env.DB, userId, parsed);
+  c.executionCtx.waitUntil(embeddings.syncNote(c.env.DB, c.env, userId, data.id));
+  return c.json({ data }, 201);
+});
+
+app.patch('/api/notes/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdateNote, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await journal.updateNote(c.env.DB, userId, id, parsed);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  c.executionCtx.waitUntil(embeddings.syncNote(c.env.DB, c.env, userId, data.id));
+  return c.json({ data });
+});
+
+app.delete('/api/notes/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await journal.deleteNote(c.env.DB, userId, id);
+  c.executionCtx.waitUntil(embeddings.removeNote(c.env, id));
+  return c.json({ ok: true });
+});
+
+app.post('/api/embeddings/rebuild', async (c) => {
+  const userId = c.get('user').sub;
+  const result = await embeddings.rebuildAllEmbeddings(c.env.DB, c.env, userId);
+  return c.json({ data: result });
+});
+
+app.post('/api/files/upload-url', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateFileUpload, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await journal.createFileUploadUrl(c.env.DB, userId, parsed);
+  return c.json({ data });
+});
+
+app.get('/api/files', async (c) => {
+  const userId = c.get('user').sub;
+  const module = c.req.query('module');
+  const data = await journal.listFiles(c.env.DB, userId, { module });
+  return c.json({ data });
+});
+
+app.delete('/api/files/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const result = await journal.deleteFile(c.env.DB, userId, id);
+  if (!result) return c.json({ error: 'not found' }, 404);
+  if (c.env.STORAGE) {
+    try {
+      await c.env.STORAGE.delete(result.r2Key);
+    } catch (e) {
+      console.warn(`R2 delete failed for ${result.r2Key}: ${String(e)}`);
+    }
+  }
+  return c.json({ ok: true });
+});
+
+app.put('/api/files/:id/upload', async (c) => {
+  if (!c.env.STORAGE) {
+    return c.json({ error: 'R2 not configured' }, 500);
+  }
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const file = await journal.getFileForUser(c.env.DB, userId, id);
+  if (!file) return c.json({ error: 'file not found' }, 404);
+  const body = await c.req.arrayBuffer();
+  await c.env.STORAGE.put(file.r2Key, body, {
+    httpMetadata: { contentType: file.mime },
+  });
+  return c.json({ ok: true, key: file.r2Key });
+});
+
+// === Phase 4: Charts ===
+app.post('/api/charts/preview', async (c) => {
+  const body = (await c.req.json()) as Parameters<typeof charts.computeChartPreview>[0];
+  try {
+    const data = charts.computeChartPreview(body);
+    return c.json({ data });
+  } catch (e) {
+    return c.json({ error: String(e) }, 400);
+  }
+});
+
+app.get('/api/charts', async (c) => {
+  const userId = c.get('user').sub;
+  const type = c.req.query('type') as 'bazi' | 'ziwei' | 'astrology' | undefined;
+  const data = await charts.listCharts(c.env.DB, userId, { type });
+  return c.json({ data });
+});
+
+app.get('/api/charts/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const data = await charts.getChart(c.env.DB, userId, id);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  return c.json({ data });
+});
+
+app.post('/api/charts', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateChart, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await charts.createChart(c.env.DB, userId, parsed);
+  return c.json({ data }, 201);
+});
+
+app.patch('/api/charts/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseUpdateChart, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await charts.updateChart(c.env.DB, userId, id, parsed);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  return c.json({ data });
+});
+
+app.delete('/api/charts/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await charts.deleteChart(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+app.post('/api/charts/:id/recompute', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const data = await charts.recomputeChart(c.env.DB, userId, id);
+  if (!data) return c.json({ error: 'not found' }, 404);
+  return c.json({ data });
+});
+
+app.get('/api/charts/:id/readings', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const data = await charts.listReadings(c.env.DB, userId, { chartId: id });
+  return c.json({ data });
+});
+
+app.post('/api/charts/:id/readings', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const parsed = parseOr400(parseCreateReading, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const data = await charts.createReading(c.env.DB, userId, { ...parsed, chartId: id });
+  return c.json({ data }, 201);
+});
+
+app.delete('/api/charts/readings/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  await charts.deleteReading(c.env.DB, userId, id);
+  return c.json({ ok: true });
+});
+
+// === Phase 5: AI 助理 ===
+app.get('/api/chat/conversations', async (c) => {
+  const userId = c.get('user').sub;
+  const data = await assistant.listConversations(c.env.DB, userId);
+  return c.json({ data });
+});
+
+app.get('/api/chat/conversations/:id/messages', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const data = await assistant.getMessages(c.env.DB, userId, id);
+  return c.json({ data });
+});
+
+app.post('/api/chat', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseChatRequest, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  try {
+    const result = await assistant.chat(c.env, parsed, userId);
+    return c.json({ data: result });
+  } catch (e) {
+    return c.json({ error: String(e) }, 500);
+  }
+});
+
+// 全域錯誤處理
+app.onError((err, c) => {
+  const requestId = crypto.randomUUID();
+  console.error(`[api error] ${requestId} ${c.req.method} ${c.req.path}:`, err);
+  return c.json({ error: 'internal error', requestId }, 500);
+});
+
+export default app;

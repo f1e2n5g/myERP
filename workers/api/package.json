@@ -1,0 +1,25 @@
+{
+  "name": "@erp/api",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "dev": "cd ../.. && wrangler dev -c ./wrangler.jsonc",
+    "deploy": "wrangler deploy -c ../../wrangler.jsonc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@erp/core": "workspace:*",
+    "@erp/db": "workspace:*",
+    "@erp/types": "workspace:*",
+    "drizzle-orm": "^0.30.10",
+    "hono": "^4.4.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "wrangler": "^4.99.0"
+  }
+}

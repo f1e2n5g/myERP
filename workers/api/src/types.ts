@@ -1,0 +1,20 @@
+// Cloudflare Worker 環境型別
+export interface Env {
+  DB: D1Database;
+  CACHE?: KVNamespace;
+  STORAGE?: R2Bucket;
+  AI?: Ai;
+  MEMORY?: Vectorize;
+  ENVIRONMENT?: string;
+  ALLOWED_ORIGINS?: string;
+  // M1.2: Cloudflare Access JWT
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  ALLOW_DEV_AUTH?: string;
+  // AI 助理
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MODEL?: string;
+  MINIMAX_API_KEY?: string;
+  MINIMAX_BASE_URL?: string;
+  MINIMAX_MODEL?: string;
+}
