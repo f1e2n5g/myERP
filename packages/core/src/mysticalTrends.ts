@@ -29,10 +29,10 @@ export function getTodayDailyPillar(now: Date = new Date()): PillarMini {
   const d = now.getUTCDate();
   const solar = Solar.fromYmdHms(y, m, d, 12, 0, 0);
   const lunar = solar.getLunar();
-  const dayInGanZhi = lunar.getDayInGanZhi(); // e.g. "甲子"
+  const dayInGanZhi = lunar.getDayInGanZhi() ?? '甲子'; // fallback 安全網(d.ts 標 undefined)
   return {
-    stem: dayInGanZhi[0],
-    branch: dayInGanZhi[1],
+    stem: dayInGanZhi[0] ?? '甲',
+    branch: dayInGanZhi[1] ?? '子',
   };
 }
 
