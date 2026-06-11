@@ -1,4 +1,4 @@
-// M2.3: 每日快照淨值,寫入 networth_history(多租戶版)
+// M2.3 + M4.4: 每日快照淨值 + 流日推演 + 備份觸發
 // 排程 16:07 UTC ≈ 00:07 Asia/Taipei
 // 設計:per-user 跑(對應 M1.3 multi-tenant);UNIQUE(user_id, date) 約束由 migration 加
 import { getDb, schema } from '@erp/db';
@@ -7,9 +7,12 @@ import { and, eq, ne } from 'drizzle-orm';
 import type { Account, Asset } from '@erp/types';
 import { loadFxRates } from '../../api/src/systemProfile.js';
 import { runMysticalDaily } from './mysticalDaily.js';
+import { backupAllToR2 } from './backup.js';
 
 export interface Env {
   DB: D1Database;
+  R2?: R2Bucket;
+  ENVIRONMENT?: string;
 }
 
 function toAccount(row: typeof schema.accounts.$inferSelect): Account {
@@ -150,8 +153,13 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/run') {
       try {
-        const [r, m] = await Promise.all([snapshotAll(env), runMysticalDaily(env)]);
-        return Response.json({ ok: true, data: { snapshot: r, mystical: m } });
+        const [r, m, b] = await Promise.all([
+          snapshotAll(env),
+          runMysticalDaily(env),
+          // M4.4: 備份(若有綁 R2 才跑,dev 模式可能沒有)
+          env.R2 ? backupAllToR2(env) : Promise.resolve({ count: 0, errors: ['R2 not bound (skipped)'] }),
+        ]);
+        return Response.json({ ok: true, data: { snapshot: r, mystical: m, backup: b } });
       } catch (e) {
         return Response.json({ ok: false, error: String(e) }, { status: 500 });
       }

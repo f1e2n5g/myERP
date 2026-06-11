@@ -14,13 +14,15 @@ import Files from './pages/Files';
 import Charts from './pages/Charts';
 import Plans from './pages/Plans';
 import './index.css';
+import { I18nProvider } from './i18n';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <BrowserRouter
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
-      <Routes>
+    <I18nProvider>
+      <BrowserRouter
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
         <Route path="/" element={<App />}>
           <Route index element={<Dashboard />} />
           <Route path="accounts" element={<Accounts />} />
@@ -35,6 +37,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="plans" element={<Plans />} />
         </Route>
       </Routes>
-    </BrowserRouter>
+      </BrowserRouter>
+    </I18nProvider>
   </React.StrictMode>,
 );

@@ -1,30 +1,33 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import ChatDrawer from './components/ChatDrawer';
 import DevBanner from './components/DevBanner';
+import { useT } from './i18n';
+import type { DictKey } from './i18n/zh-TW';
 
-const navItems = [
-  { to: '/', label: '總覽' },
-  { to: '/accounts', label: '帳戶' },
-  { to: '/transactions', label: '交易' },
-  { to: '/assets', label: '資產' },
-  { to: '/positions', label: '部位' },
-  { to: '/risk', label: '風控' },
-  { to: '/journal', label: '日記' },
-  { to: '/notes', label: '筆記' },
-  { to: '/files', label: '檔案' },
-  { to: '/charts', label: '命理' },
-  { to: '/plans', label: '方案' },
+const navKeys: Array<{ to: string; labelKey: DictKey }> = [
+  { to: '/', labelKey: 'nav.dashboard' },
+  { to: '/accounts', labelKey: 'nav.accounts' },
+  { to: '/transactions', labelKey: 'nav.transactions' },
+  { to: '/assets', labelKey: 'nav.assets' },
+  { to: '/positions', labelKey: 'nav.positions' },
+  { to: '/risk', labelKey: 'nav.risk' },
+  { to: '/journal', labelKey: 'nav.journal' },
+  { to: '/notes', labelKey: 'nav.notes' },
+  { to: '/files', labelKey: 'nav.files' },
+  { to: '/charts', labelKey: 'nav.charts' },
+  { to: '/plans', labelKey: 'nav.plans' },
 ];
 
 export default function App() {
+  const t = useT();
   return (
     <div className="min-h-screen flex flex-col">
       <DevBanner />
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-          <h1 className="text-xl font-semibold">個人 ERP</h1>
+          <h1 className="text-xl font-semibold">{t('app.title')}</h1>
           <nav className="flex gap-1 flex-wrap">
-            {navItems.map((item) => (
+            {navKeys.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -37,7 +40,7 @@ export default function App() {
                   }`
                 }
               >
-                {item.label}
+                {t(item.labelKey)}
               </NavLink>
             ))}
           </nav>
@@ -47,7 +50,7 @@ export default function App() {
         <Outlet />
       </main>
       <footer className="text-center text-xs text-slate-400 py-4">
-        v0.2.0 · 單人系統 · 資料僅存於你的 Cloudflare D1
+        {t('footer.tagline')}
       </footer>
       <ChatDrawer />
     </div>

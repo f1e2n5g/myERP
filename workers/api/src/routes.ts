@@ -29,6 +29,8 @@ import { getBalanceReconciliation, reconcileBalance } from './reconcile.js';
 import { PLANS, PLAN_LIST, type Plan } from './plans.js';
 import { getAllUsage, incrementUsage, getUsage } from './usage.js';
 import { getUserPlan, setUserPlan, upsertSubscription } from './billing.js';
+import { getCostEstimate } from './cost.js';
+import { log } from './logger.js';
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 
@@ -82,6 +84,17 @@ app.get('/api/usage', async (c) => {
       },
     },
   });
+});
+
+// M4.3: AI 成本粗估(讀 messages 表算 token + 套模型單價)
+app.get('/api/cost', async (c) => {
+  const userId = c.get('user').sub;
+  const model = c.env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-6';
+  const plan = await getUserPlan(c.env.DB, userId);
+  const est = await getCostEstimate(c.env.DB, userId, model);
+  est.plan = plan;
+  log.info('cost', 'cost_estimate', { userId, model, calls: est.aiCalls, estCostUsd: est.estimatedCostUsd });
+  return c.json({ data: est });
 });
 
 // M3 dev 模式:不接 Stripe,直接改 plan(用於本機演示與測試)
