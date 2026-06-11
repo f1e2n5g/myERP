@@ -10,7 +10,7 @@
 - [x] **Phase 2** 投資/期權風控 (部位 + 多腿 + BS + 風險規則 + 快照/告警 + Yahoo 報價 + 真實 option chain + IV)
 - [x] **Phase 2.5** cron-market 自動盤中風控
 - [x] **Phase 3** 日誌 + 知識 + 檔案 (R2 上傳 + 標籤正規化)
-- [ ] Phase 4 命理(跳過,不在本輪範圍)
+- [x] **Phase 4** 命理(八字/紫微/占星 CRUD + 計算 + AI 工具 + cron-daily 流日骨架)
 - [x] **Phase 5** AI 助理層(唯讀 + tool calling,需 M3 規格驗證;含對話滾動摘要)
 - [x] **Phase 6** 整合儀表板(30 天淨值曲線 + 跨模組快覽 + AI 對話抽屜)
 - [x] **Phase 6.5** cron-daily 每日淨值快照(讓 30 天線圖變真實);wrangler v4 + jsonc 統一
