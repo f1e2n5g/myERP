@@ -31,6 +31,13 @@ import { getAllUsage, incrementUsage, getUsage } from './usage.js';
 import { getUserPlan, setUserPlan, upsertSubscription } from './billing.js';
 import { getCostEstimate } from './cost.js';
 import { log } from './logger.js';
+import { createApiKey, listApiKeys, revokeApiKey } from './b2bKeys.js';
+import { b2bAuthMiddleware, requireScope } from './middleware/b2bAuth.js';
+import { getDb, schema } from '@erp/db';
+import { evaluatePosition, deriveIV, YahooFinanceProvider, lookupContract, type OptionChain } from '@erp/core';
+import type { OptionLeg } from '@erp/types';
+import { eq } from 'drizzle-orm';
+import type { B2BScope } from '@erp/db';
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 
@@ -739,5 +746,216 @@ app.onError((err, c) => {
   console.error(`[api error] ${requestId} ${c.req.method} ${c.req.path}:`, err);
   return c.json({ error: 'internal error', requestId }, 500);
 });
+
+// ============================================================
+// M5: B2B API(對外收費,獨立 auth 鏈)
+// 路由 /api/b2b/* 不掛 userId auth;改掛 b2bAuthMiddleware(API key)
+// 與個人 SaaS(/api/*)完全分離的隔離設計
+// ============================================================
+
+const b2b = new Hono<{ Bindings: Env; Variables: { b2bKey: import('./b2bKeys.js').ApiKeyRecord } }>();
+b2b.use('/*', b2bAuthMiddleware);
+
+// 申請 API key(dev 模式限定;prod 應從管理後台建立)
+b2b.post('/keys', async (c) => {
+  if (!(c.env.ENVIRONMENT === 'dev' && c.env.ALLOW_DEV_AUTH === 'true')) {
+    return c.json({ error: 'forbidden in production' }, 403);
+  }
+  const body = (await c.req.json()) as {
+    customerId: string;
+    name: string;
+    scopes?: B2BScope[];
+    rateLimitPerMin?: number;
+    monthlyQuota?: number;
+  };
+  if (!body.customerId || !body.name) {
+    return c.json({ error: 'customerId and name required' }, 400);
+  }
+  const created = await createApiKey(c.env.DB, {
+    customerId: body.customerId,
+    name: body.name,
+    scopes: body.scopes ?? ['evaluate-position', 'quote', 'iv-black-scholes'],
+    rateLimitPerMin: body.rateLimitPerMin,
+    monthlyQuota: body.monthlyQuota,
+  });
+  return c.json({ data: created }, 201);
+});
+
+b2b.get('/keys', async (c) => {
+  const customerId = c.req.query('customerId');
+  const keys = await listApiKeys(c.env.DB, customerId);
+  // 安全:不回傳 key_hash
+  return c.json({ data: keys });
+});
+
+b2b.delete('/keys/:id', async (c) => {
+  await revokeApiKey(c.env.DB, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+b2b.get('/usage', async (c) => {
+  const key = c.get('b2bKey');
+  const period = new Date().toISOString().slice(0, 7);
+  const db = getDb(c.env.DB);
+  const rows = await db
+    .select()
+    .from(schema.b2bUsageCounters)
+    .where(eq(schema.b2bUsageCounters.keyId, key.id))
+    .all();
+  return c.json({
+    data: {
+      keyId: key.id,
+      customerId: key.customerId,
+      monthlyQuota: key.monthlyQuota,
+      period,
+      used: rows.reduce((acc, r) => acc + r.value, 0),
+      byMetric: Object.fromEntries(rows.map((r) => [r.metric, r.value])),
+    },
+  });
+});
+
+// === 1) evaluate-position(主要商業端點)===
+b2b.post('/evaluate-position', requireScope('evaluate-position'), async (c) => {
+  const key = c.get('b2bKey');
+  const body = (await c.req.json()) as {
+    symbol: string;
+    spot: number;
+    netLiquidity: number;
+    legs: Array<{
+      legIndex: number;
+      action: 'buy' | 'sell';
+      optionType: 'call' | 'put';
+      strike: number;
+      expiry: string;
+      premium: number;
+      quantity: number;
+    }>;
+    openedAt?: string;
+  };
+  if (!body.symbol || !body.legs?.length) {
+    return c.json({ error: 'symbol and legs required' }, 400);
+  }
+  const position = {
+    id: 'b2b-eval',
+    symbol: body.symbol,
+    strategy: 'custom' as const,
+    status: 'open' as const,
+    openedAt: body.openedAt ?? new Date().toISOString().slice(0, 10),
+    closedAt: null,
+    netPremium: 0,
+    contracts: body.legs.reduce((a, l) => a + l.quantity, 0),
+    underlyingPriceAtOpen: body.spot,
+    note: null,
+    createdAt: new Date().toISOString(),
+  };
+  const legs: OptionLeg[] = body.legs.map((l, i) => ({
+    id: `leg-${i}`,
+    positionId: position.id,
+    legIndex: l.legIndex,
+    action: l.action,
+    optionType: l.optionType,
+    strike: l.strike,
+    expiry: l.expiry,
+    premium: l.premium,
+    quantity: l.quantity,
+  }));
+  const ev = evaluatePosition({
+    position,
+    legs,
+    spot: body.spot,
+    netLiquidity: body.netLiquidity,
+    now: new Date(),
+  });
+  // M5.2: 計用量
+  await dbB2bUsage(c.env.DB, key.id, 'call');
+  return c.json({
+    data: {
+      netPnl: ev.pnl.netPnl,
+      marginRequirement: ev.marginRequirement,
+      marginRatio: ev.marginRatio,
+      dte: ev.dte,
+      breachedRules: ev.hits.map((h) => ({
+        rule: h.rule,
+        severity: h.severity,
+        message: h.message,
+      })),
+      legs: ev.pnl.currentLegValues,
+    },
+    meta: {
+      requestId: crypto.randomUUID(),
+      keyId: key.id,
+      scope: 'evaluate-position',
+    },
+  });
+});
+
+// === 2) quote(option chain)===
+b2b.post('/quote', requireScope('quote'), async (c) => {
+  const key = c.get('b2bKey');
+  const body = (await c.req.json()) as { symbol: string; expiry: string };
+  if (!body.symbol || !body.expiry) {
+    return c.json({ error: 'symbol and expiry required' }, 400);
+  }
+  const yahoo = new YahooFinanceProvider();
+  const chain = await yahoo.getOptionChain(body.symbol, body.expiry);
+  await dbB2bUsage(c.env.DB, key.id, 'call');
+  return c.json({
+    data: { symbol: body.symbol, expiry: body.expiry, chain },
+    meta: { requestId: crypto.randomUUID(), keyId: key.id, scope: 'quote' },
+  });
+});
+
+// === 3) iv-black-scholes(純計算)===
+b2b.post('/iv-black-scholes', requireScope('iv-black-scholes'), async (c) => {
+  const key = c.get('b2bKey');
+  const body = (await c.req.json()) as {
+    marketPrice: number;
+    underlyingPrice: number;
+    strike: number;
+    expiry: string; // YYYY-MM-DD
+    optionType: 'call' | 'put';
+  };
+  if (
+    !body.marketPrice ||
+    !body.underlyingPrice ||
+    !body.strike ||
+    !body.expiry ||
+    !body.optionType
+  ) {
+    return c.json({ error: 'all fields required' }, 400);
+  }
+  const iv = deriveIV(
+    body.marketPrice,
+    body.underlyingPrice,
+    body.strike,
+    body.expiry,
+    body.optionType,
+  );
+  await dbB2bUsage(c.env.DB, key.id, 'call');
+  return c.json({
+    data: { iv, ...body },
+    meta: { requestId: crypto.randomUUID(), keyId: key.id, scope: 'iv-black-scholes' },
+  });
+});
+
+// helper:b2b usage 計數
+async function dbB2bUsage(d1: D1Database, keyId: string, metric: string) {
+  const period = new Date().toISOString().slice(0, 7);
+  const id = `${keyId}:${metric}:${period}`;
+  const db = getDb(d1);
+  await db
+    .insert(schema.b2bUsageCounters)
+    .values({ id, keyId, metric, period, value: 1, updatedAt: new Date().toISOString() })
+    .onConflictDoNothing();
+  await db
+    .update(schema.b2bUsageCounters)
+    .set({
+      value: schema.b2bUsageCounters.value as unknown as number + 1,
+      updatedAt: new Date().toISOString(),
+    } as Record<string, unknown>)
+    .where(eq(schema.b2bUsageCounters.id, id));
+}
+
+app.route('/api/b2b', b2b);
 
 export default app;

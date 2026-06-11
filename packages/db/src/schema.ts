@@ -507,3 +507,48 @@ export const readings = sqliteTable(
     userIdx: index('readings_user_idx').on(t.userId),
   }),
 );
+
+// === M5: B2B API keys + usage counters ===
+// 注意:刻意不 FK 到 users 表(B2B 客戶與 SaaS 個人用戶完全分離)
+export type B2BKeyStatus = 'active' | 'disabled' | 'revoked';
+export type B2BScope = 'evaluate-position' | 'quote' | 'iv-black-scholes';
+
+export const b2bApiKeys = sqliteTable(
+  'b2b_api_keys',
+  {
+    id: text('id').primaryKey(),
+    customerId: text('customer_id').notNull(),
+    name: text('name').notNull(),
+    keyPrefix: text('key_prefix').notNull(),
+    keyHash: text('key_hash').notNull().unique(),
+    scopesJson: text('scopes_json').notNull().default('[]'),
+    rateLimitPerMin: integer('rate_limit_per_min').notNull().default(600),
+    monthlyQuota: integer('monthly_quota').notNull().default(50000),
+    status: text('status').notNull().default('active'),
+    lastUsedAt: text('last_used_at'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    expiresAt: text('expires_at'),
+    metadataJson: text('metadata_json').notNull().default('{}'),
+  },
+  (t) => ({
+    customerIdx: index('b2b_api_keys_customer_idx').on(t.customerId),
+    statusIdx: index('b2b_api_keys_status_idx').on(t.status),
+  }),
+);
+
+export const b2bUsageCounters = sqliteTable(
+  'b2b_usage_counters',
+  {
+    id: text('id').primaryKey(),
+    keyId: text('key_id')
+      .notNull()
+      .references(() => b2bApiKeys.id, { onDelete: 'cascade' }),
+    metric: text('metric').notNull(),
+    period: text('period').notNull(), // YYYY-MM
+    value: integer('value').notNull().default(0),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    uniq: index('b2b_usage_counters_key_metric_period_uniq').on(t.keyId, t.metric, t.period),
+  }),
+);
