@@ -61,17 +61,15 @@ export default function ChatDrawer() {
       });
       const newConvId = res.data.conversationId;
       if (!newConvId) {
-        // API key 未設定或後端錯誤，直接顯示 reply
         const replyMsg: Message = {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          content: res.data.reply || '⚠️ 助理未回應，請確認 API Key 已設定並重啟 wrangler dev。',
+          content: res.data.reply || '助理未回應，請確認 API Key 已設定並重啟 wrangler dev。',
         };
         setMessages((m) => [...m, replyMsg]);
         return;
       }
       setConversationId(newConvId);
-      // 重新載入（取得完整 assistant + tool 訊息）
       const ms = await api<{ data: Message[] }>(
         `/api/chat/conversations/${newConvId}/messages`,
       );
@@ -93,103 +91,135 @@ export default function ChatDrawer() {
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-800 flex items-center justify-center text-xl z-50"
+          className="fixed bottom-6 right-6 w-12 h-12 rounded-full bg-brand-600 text-white shadow-lg
+            hover:bg-brand-700 active:bg-brand-800 flex items-center justify-center transition-all duration-200 z-50
+            hover:shadow-xl hover:scale-105"
           aria-label="開啟 AI 助理"
         >
-          💬
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+          </svg>
         </button>
       )}
 
       {open && (
-        <div className="fixed inset-y-0 right-0 w-96 max-w-full bg-white border-l border-slate-200 shadow-xl flex flex-col z-50">
-          <div className="flex items-center justify-between p-3 border-b border-slate-200">
-            <h3 className="font-semibold">AI 助理</h3>
-            <div className="flex gap-2">
+        <div className="fixed inset-y-0 right-0 w-96 max-w-full bg-white border-l border-slate-200/80 shadow-2xl flex flex-col z-50 animate-slide-in">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center text-white text-xs font-bold">
+                AI
+              </div>
+              <h3 className="font-semibold text-slate-800">AI 助理</h3>
+            </div>
+            <div className="flex items-center gap-1">
               <button
                 onClick={startNew}
-                className="text-xs text-slate-500 hover:text-slate-900"
+                className="btn-ghost text-xs px-2 py-1"
               >
                 新對話
               </button>
               <button
                 onClick={() => setOpen(false)}
-                className="text-slate-500 hover:text-slate-900"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                 aria-label="關閉"
               >
-                ✕
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
           </div>
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-2">
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
             {messages.length === 0 && (
-              <p className="text-sm text-slate-500 text-center mt-8">
-                問我關於你財務、部位、風險的問題。<br />
-                (例如:「我現在總淨值多少?」)
-              </p>
+              <div className="text-center mt-12">
+                <div className="w-12 h-12 rounded-2xl bg-brand-50 flex items-center justify-center text-brand-600 text-xl mx-auto mb-3">
+                  💬
+                </div>
+                <p className="text-sm text-slate-500 mb-1">問我關於你財務、部位、風險的問題</p>
+                <p className="text-xs text-slate-400">例如:「我現在總淨值多少?」</p>
+              </div>
             )}
             {messages.map((m) => (
               <div
                 key={m.id}
-                className={`p-2 rounded-lg text-sm ${
-                  m.role === 'user'
-                    ? 'bg-slate-100 ml-8'
-                    : m.role === 'assistant'
-                      ? 'bg-blue-50 mr-8'
-                      : m.role === 'tool'
-                        ? 'bg-amber-50 text-xs text-amber-800 font-mono'
-                        : 'bg-slate-50'
-                }`}
+                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
-                {m.role === 'tool' ? (
-                  <details>
-                    <summary>🔧 工具回傳</summary>
-                    <pre className="text-xs mt-1 whitespace-pre-wrap break-all">
-                      {m.content.slice(0, 500)}
-                      {m.content.length > 500 ? '...' : ''}
-                    </pre>
-                  </details>
-                ) : (
-                  <>
-                    <p className="whitespace-pre-wrap">{m.content}</p>
-                    {m.toolCalls && m.toolCalls.length > 0 && (
-                      <div className="mt-1 text-xs text-slate-500">
-                        呼叫:{m.toolCalls.map((tc) => tc.name).join(', ')}
-                      </div>
-                    )}
-                  </>
-                )}
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm ${
+                    m.role === 'user'
+                      ? 'bg-brand-600 text-white rounded-br-md'
+                      : m.role === 'assistant'
+                        ? 'bg-slate-100 text-slate-800 rounded-bl-md'
+                        : m.role === 'tool'
+                          ? 'bg-amber-50 text-xs text-amber-800 font-mono rounded-bl-md border border-amber-200/60'
+                          : 'bg-slate-50 text-slate-600 rounded-bl-md'
+                  }`}
+                >
+                  {m.role === 'tool' ? (
+                    <details>
+                      <summary className="cursor-pointer">工具回傳</summary>
+                      <pre className="text-xs mt-1 whitespace-pre-wrap break-all opacity-70">
+                        {m.content.slice(0, 500)}
+                        {m.content.length > 500 ? '...' : ''}
+                      </pre>
+                    </details>
+                  ) : (
+                    <>
+                      <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                      {m.toolCalls && m.toolCalls.length > 0 && (
+                        <div className="mt-1.5 text-xs opacity-60">
+                          呼叫:{m.toolCalls.map((tc) => tc.name).join(', ')}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             ))}
             {sending && (
-              <p className="text-sm text-slate-400">思考中...</p>
+              <div className="flex justify-start">
+                <div className="bg-slate-100 rounded-2xl rounded-bl-md px-4 py-3">
+                  <div className="flex gap-1">
+                    <div className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <div className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <div className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </div>
+                </div>
+              </div>
             )}
             {error && (
-              <p className="text-xs text-red-600 p-2 bg-red-50 rounded">{error}</p>
+              <div className="p-3 bg-red-50 border border-red-200/60 rounded-xl text-xs text-red-600 animate-fade-in">
+                {error}
+              </div>
             )}
           </div>
 
-          <div className="p-3 border-t border-slate-200 flex gap-2">
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              placeholder="輸入訊息..."
-              className="flex-1 border border-slate-200 rounded-md px-3 py-2 text-sm"
-              disabled={sending}
-            />
-            <button
-              onClick={send}
-              disabled={sending || !input.trim()}
-              className="px-4 py-2 bg-slate-900 text-white text-sm rounded-md disabled:opacity-50"
-            >
-              送出
-            </button>
+          <div className="p-3 border-t border-slate-100">
+            <div className="flex gap-2">
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                placeholder="輸入訊息..."
+                className="input flex-1"
+                disabled={sending}
+              />
+              <button
+                onClick={send}
+                disabled={sending || !input.trim()}
+                className="btn-primary px-4"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
       )}

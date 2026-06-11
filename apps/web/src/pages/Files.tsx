@@ -18,7 +18,6 @@ export default function Files() {
     setUploading(true);
     setMsg(null);
     try {
-      // 1. 取得 upload URL
       const urlRes = await api<{ data: FileUploadUrl }>('/api/files/upload-url', {
         method: 'POST',
         body: JSON.stringify({
@@ -27,7 +26,6 @@ export default function Files() {
           size: file.size,
         }),
       });
-      // 2. PUT binary
       const putRes = await fetch(urlRes.data.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -49,10 +47,16 @@ export default function Files() {
     reload();
   };
 
+  const formatSize = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-semibold">檔案</h2>
+        <h2 className="text-xl font-bold text-slate-800">檔案</h2>
         <div>
           <input
             ref={inputRef}
@@ -66,30 +70,46 @@ export default function Files() {
           <button
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="px-3 py-1.5 bg-slate-900 text-white text-sm rounded-md disabled:opacity-50"
+            className="btn-primary"
           >
-            {uploading ? '上傳中...' : '+ 上傳'}
+            {uploading ? (
+              <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            )}
+            {uploading ? '上傳中...' : '上傳'}
           </button>
         </div>
       </div>
       {msg && (
-        <div className="p-2 bg-slate-50 border border-slate-200 rounded text-sm">{msg}</div>
+        <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg text-sm text-slate-700 animate-fade-in">
+          {msg}
+        </div>
       )}
-      <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+      <div className="card divide-y divide-slate-100">
         {files.length === 0 && (
-          <p className="p-6 text-center text-slate-400 text-sm">尚未上傳任何檔案</p>
+          <div className="p-8 text-center text-slate-400 text-sm">
+            尚未上傳任何檔案
+          </div>
         )}
         {files.map((f) => (
-          <div key={f.id} className="p-3 flex items-center justify-between">
-            <div>
-              <p className="font-medium text-sm">{f.filename}</p>
-              <p className="text-xs text-slate-500">
-                {f.mime} · {(f.size / 1024).toFixed(1)} KB · {f.createdAt}
-              </p>
+          <div key={f.id} className="px-4 py-3 flex items-center justify-between hover:bg-slate-50/50 transition-colors">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-brand-50 flex items-center justify-center text-brand-600 text-sm">
+                📄
+              </div>
+              <div>
+                <p className="font-medium text-sm text-slate-800">{f.filename}</p>
+                <p className="text-xs text-slate-400">
+                  {f.mime} · {formatSize(f.size)} · {f.createdAt}
+                </p>
+              </div>
             </div>
             <button
               onClick={() => del(f.id)}
-              className="text-xs text-red-500 hover:text-red-700"
+              className="btn-danger text-xs"
             >
               刪除
             </button>

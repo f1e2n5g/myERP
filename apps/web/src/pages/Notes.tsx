@@ -52,18 +52,22 @@ export default function Notes() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h2 className="text-2xl font-semibold">筆記</h2>
+        <h2 className="text-xl font-bold text-slate-800">筆記</h2>
         <div className="flex items-center gap-2">
-          <div className="flex border border-slate-200 rounded-md overflow-hidden text-sm">
+          <div className="flex border border-slate-200 rounded-lg overflow-hidden text-sm bg-white">
             <button
               onClick={() => setMode('keyword')}
-              className={`px-2 py-1.5 ${mode === 'keyword' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+              className={`px-3 py-1.5 font-medium transition-colors ${
+                mode === 'keyword' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
             >
               關鍵字
             </button>
             <button
               onClick={() => setMode('semantic')}
-              className={`px-2 py-1.5 ${mode === 'semantic' ? 'bg-slate-900 text-white' : 'text-slate-600'}`}
+              className={`px-3 py-1.5 font-medium transition-colors ${
+                mode === 'semantic' ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+              }`}
             >
               語意
             </button>
@@ -72,7 +76,7 @@ export default function Notes() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder={mode === 'semantic' ? '語意搜尋...' : '搜尋標題/內容...'}
-            className="border border-slate-200 rounded-md px-3 py-1.5 text-sm"
+            className="input w-48"
           />
           <button
             onClick={() =>
@@ -85,9 +89,12 @@ export default function Notes() {
                 updatedAt: '',
               })
             }
-            className="px-3 py-1.5 bg-slate-900 text-white text-sm rounded-md"
+            className="btn-primary"
           >
-            + 新增
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            新增
           </button>
         </div>
       </div>
@@ -97,26 +104,26 @@ export default function Notes() {
       {mode === 'semantic' && q ? (
         <div className="grid gap-3 md:grid-cols-2">
           {semanticHits.length === 0 && (
-            <p className="text-slate-500 text-sm col-span-2">
+            <div className="card p-8 text-center text-slate-400 text-sm col-span-2">
               沒有符合的筆記(可能 Vectorize 尚未同步)
-            </p>
+            </div>
           )}
           {semanticHits.map((h) => (
             <article
               key={h.id}
-              className="bg-white border border-slate-200 rounded-lg p-4"
+              className="card p-4 animate-slide-up"
             >
               <div className="flex items-center justify-between mb-1">
-                <h3 className="font-semibold">{h.title || '(無標題)'}</h3>
-                <span className="text-xs px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded">
+                <h3 className="font-semibold text-slate-800">{h.title || '(無標題)'}</h3>
+                <span className="badge bg-amber-50 text-amber-700">
                   score {(h.score * 100).toFixed(0)}%
                 </span>
               </div>
               <p className="text-sm text-slate-600">{excerpt(h.snippet, 200)}</p>
-              <div className="flex gap-2 mt-2">
+              <div className="flex gap-2 mt-3">
                 <button
                   onClick={() => del(h.id)}
-                  className="text-xs text-red-500 hover:text-red-700"
+                  className="btn-danger text-xs"
                 >
                   刪除
                 </button>
@@ -126,14 +133,18 @@ export default function Notes() {
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
-          {notes.length === 0 && <p className="text-slate-500 text-sm">沒有筆記</p>}
+          {notes.length === 0 && (
+            <div className="card p-8 text-center text-slate-400 text-sm col-span-2">
+              沒有筆記
+            </div>
+          )}
           {notes.map((n) => (
             <article
               key={n.id}
-              className="bg-white border border-slate-200 rounded-lg p-4"
+              className="card p-4 animate-slide-up"
             >
-              <h3 className="font-semibold mb-1">{n.title || '(無標題)'}</h3>
-              <p className="text-xs text-slate-500 mb-2">
+              <h3 className="font-semibold text-slate-800 mb-1">{n.title || '(無標題)'}</h3>
+              <p className="text-xs text-slate-400 mb-2">
                 {new Date(n.updatedAt).toLocaleString('zh-TW')}
               </p>
               <p className="text-sm text-slate-600">{excerpt(n.contentMd, 200)}</p>
@@ -141,22 +152,22 @@ export default function Notes() {
                 {n.tags.map((t) => (
                   <span
                     key={t}
-                    className="text-xs px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded"
+                    className="badge bg-slate-100 text-slate-600"
                   >
                     {t}
                   </span>
                 ))}
               </div>
-              <div className="flex gap-2 mt-2">
+              <div className="flex gap-2 mt-3">
                 <button
                   onClick={() => setEditing(n)}
-                  className="text-xs text-slate-500 hover:text-slate-900"
+                  className="btn-ghost text-xs"
                 >
                   編輯
                 </button>
                 <button
                   onClick={() => del(n.id)}
-                  className="text-xs text-red-500 hover:text-red-700"
+                  className="btn-danger text-xs"
                 >
                   刪除
                 </button>
@@ -180,42 +191,45 @@ function Editor({
 }) {
   const [draft, setDraft] = useState(note);
   return (
-    <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-2">
-      <input
-        type="text"
-        placeholder="標題"
-        value={draft.title}
-        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-        className="w-full border border-slate-200 rounded px-2 py-1 text-sm"
-      />
-      <input
-        type="text"
-        placeholder="標籤(逗號分隔)"
-        value={draft.tags.join(', ')}
-        onChange={(e) =>
-          setDraft({ ...draft, tags: e.target.value.split(',').map((t) => t.trim()) })
-        }
-        className="w-full border border-slate-200 rounded px-2 py-1 text-sm w-full"
-      />
-      <textarea
-        value={draft.contentMd}
-        onChange={(e) => setDraft({ ...draft, contentMd: e.target.value })}
-        rows={10}
-        className="w-full border border-slate-200 rounded px-2 py-1 text-sm font-mono"
-        placeholder="Markdown 內容..."
-      />
-      <div className="flex gap-2">
-        <button
-          onClick={() => onSave(draft)}
-          className="px-3 py-1.5 bg-slate-900 text-white text-sm rounded-md"
-        >
-          儲存
-        </button>
-        <button
-          onClick={onCancel}
-          className="px-3 py-1.5 text-sm text-slate-600"
-        >
+    <div className="card p-5 border-brand-200 bg-brand-50/20 animate-slide-up space-y-3">
+      <label className="block">
+        <span className="label">標題</span>
+        <input
+          type="text"
+          placeholder="標題"
+          value={draft.title}
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="label">標籤</span>
+        <input
+          type="text"
+          placeholder="逗號分隔"
+          value={draft.tags.join(', ')}
+          onChange={(e) =>
+            setDraft({ ...draft, tags: e.target.value.split(',').map((t) => t.trim()) })
+          }
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="label">內容</span>
+        <textarea
+          value={draft.contentMd}
+          onChange={(e) => setDraft({ ...draft, contentMd: e.target.value })}
+          rows={10}
+          className="input font-mono resize-y"
+          placeholder="Markdown 內容..."
+        />
+      </label>
+      <div className="flex gap-2 justify-end pt-1">
+        <button onClick={onCancel} className="btn-secondary">
           取消
+        </button>
+        <button onClick={() => onSave(draft)} className="btn-primary">
+          儲存
         </button>
       </div>
     </div>
