@@ -108,6 +108,54 @@ export const READ_ONLY_TOOLS: ToolDefinition[] = [
       required: ['q'],
     },
   },
+  {
+    name: 'list_charts',
+    description: '列出已建立的命盤（八字/紫微/占星）',
+    parameters: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['bazi', 'ziwei', 'astrology'] },
+      },
+    },
+  },
+  {
+    name: 'get_chart',
+    description: '取特定命盤完整資料（含計算後的柱位/宮位/星曜）',
+    parameters: {
+      type: 'object',
+      properties: { chartId: { type: 'string', description: '命盤 ID' } },
+      required: ['chartId'],
+    },
+  },
+  {
+    name: 'compute_chart_preview',
+    description: '試算命盤（不存 DB），回傳計算後的命盤資料',
+    parameters: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['bazi', 'ziwei', 'astrology'] },
+        name: { type: 'string' },
+        birthDatetime: { type: 'string', description: 'ISO 8601' },
+        gender: { type: 'string', enum: ['male', 'female'] },
+        latitude: { type: 'number' },
+        longitude: { type: 'number' },
+      },
+      required: ['type', 'name', 'birthDatetime', 'gender'],
+    },
+  },
+  {
+    name: 'list_readings',
+    description: '列出某命盤的解讀（natal / 流年 / 流月 / 流日 / 問事）',
+    parameters: {
+      type: 'object',
+      properties: {
+        chartId: { type: 'string' },
+        scope: { type: 'string', enum: ['natal', 'decade', 'yearly', 'monthly', 'daily', 'question'] },
+        limit: { type: 'number' },
+      },
+      required: ['chartId'],
+    },
+  },
 ];
 
 // === 工具執行 (M1.3:收 userId,強制注入) ===
@@ -151,6 +199,37 @@ export async function executeTool(
       return journal.listJournal(d1, uid, { q: args.q as string, limit: 10 });
     case 'search_notes':
       return journal.listNotes(d1, uid, { q: args.q as string, limit: 10 });
+    case 'list_charts': {
+      const { listCharts } = await import('./charts.js');
+      return listCharts(d1, uid, {
+        type: args.type as 'bazi' | 'ziwei' | 'astrology' | undefined,
+      });
+    }
+    case 'get_chart': {
+      const { getChart } = await import('./charts.js');
+      const r = await getChart(d1, uid, args.chartId as string);
+      if (!r) throw new Error(`chart not found: ${args.chartId}`);
+      return r;
+    }
+    case 'compute_chart_preview': {
+      const { computeChartPreview } = await import('./charts.js');
+      return computeChartPreview({
+        type: args.type as 'bazi' | 'ziwei' | 'astrology',
+        name: args.name as string,
+        birthDatetime: args.birthDatetime as string,
+        gender: args.gender as 'male' | 'female',
+        latitude: args.latitude as number | undefined,
+        longitude: args.longitude as number | undefined,
+      });
+    }
+    case 'list_readings': {
+      const { listReadings } = await import('./charts.js');
+      return listReadings(d1, uid, {
+        chartId: args.chartId as string,
+        scope: args.scope as 'natal' | 'decade' | 'yearly' | 'monthly' | 'daily' | 'question' | undefined,
+        limit: (args.limit as number | undefined) ?? 20,
+      });
+    }
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
