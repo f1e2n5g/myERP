@@ -122,8 +122,6 @@
 
 ## M1 完成（2026-06-11）
 
-驗證結果見 `docs/M1_VERIFICATION.md`。
-
 **完成項目:**
 - M0 衛生（migration 衝突修復、stack 關閉、CORS 白名單）
 - M1.1 schema 多租戶化 + 0006_multitenancy.sql

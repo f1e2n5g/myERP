@@ -9,4 +9,5 @@ export function getDb(d1: D1Database) {
 }
 
 export { schema };
+export type { UsageMetric, SubscriptionPlan, SubscriptionStatus } from './schema.js';
 export { assertUserId, scopedWhere } from './scoped.js';

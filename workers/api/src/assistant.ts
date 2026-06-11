@@ -679,6 +679,14 @@ export async function chat(env: Env, req: ChatRequest, userId: string): Promise<
     conversationId = conv.id;
   }
 
+  // M3.3: AI 助理呼叫計數
+  try {
+    const { incrementUsage } = await import('./usage.js');
+    await incrementUsage(env.DB, uid, 'ai_call', 1);
+  } catch (e) {
+    console.warn(`[assistant] usage increment failed: ${String(e)}`);
+  }
+
   const rawHistory = (await getMessages(env.DB, uid, conversationId)).filter(
     (m) => m.role !== 'system',
   );

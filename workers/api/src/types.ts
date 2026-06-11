@@ -17,4 +17,9 @@ export interface Env {
   MINIMAX_API_KEY?: string;
   MINIMAX_BASE_URL?: string;
   MINIMAX_MODEL?: string;
+  // M3: Stripe billing
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  STRIPE_PRICE_PRO?: string;
+  STRIPE_PRICE_TRADER?: string;
 }

@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import ChatDrawer from './components/ChatDrawer';
+import DevBanner from './components/DevBanner';
 
 const navItems = [
   { to: '/', label: '總覽' },
@@ -12,11 +13,13 @@ const navItems = [
   { to: '/notes', label: '筆記' },
   { to: '/files', label: '檔案' },
   { to: '/charts', label: '命理' },
+  { to: '/plans', label: '方案' },
 ];
 
 export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
+      <DevBanner />
       <header className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <h1 className="text-xl font-semibold">個人 ERP</h1>

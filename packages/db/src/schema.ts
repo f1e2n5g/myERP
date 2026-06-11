@@ -407,6 +407,58 @@ export const systemProfile = sqliteTable('system_profile', {
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
+// === M3: subscriptions + usage_counters ===
+
+export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled' | 'incomplete';
+export type SubscriptionPlan = 'free' | 'pro' | 'trader';
+
+export const subscriptions = sqliteTable(
+  'subscriptions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    stripeCustomerId: text('stripe_customer_id'),
+    stripeSubscriptionId: text('stripe_subscription_id'),
+    status: text('status').notNull(),
+    plan: text('plan').notNull(),
+    currentPeriodStart: text('current_period_start'),
+    currentPeriodEnd: text('current_period_end'),
+    cancelAtPeriodEnd: integer('cancel_at_period_end').notNull().default(0),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userUniq: index('subscriptions_user_uniq').on(t.userId),
+    customerIdx: index('subscriptions_stripe_customer_idx').on(t.stripeCustomerId),
+  }),
+);
+
+export type UsageMetric = 'ai_call' | 'cron_run' | 'quote_api' | 'rag_query';
+
+export const usageCounters = sqliteTable(
+  'usage_counters',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    metric: text('metric').notNull(),
+    period: text('period').notNull(), // YYYY-MM
+    value: integer('value').notNull().default(0),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userMetricPeriodUniq: index('usage_counters_user_metric_period_uniq').on(
+      t.userId,
+      t.metric,
+      t.period,
+    ),
+    periodIdx: index('usage_counters_period_idx').on(t.period),
+  }),
+);
+
 // === Phase 4 ===
 
 export const charts = sqliteTable(

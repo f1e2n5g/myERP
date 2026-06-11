@@ -1,23 +1,18 @@
-// M1.5: rate limit middleware
+// M1.5 + M3.2: rate limit middleware
 // 設計:per-user per-route per-minute sliding window via KV
-//  - plan limits: free=60/min, pro=600/min, trader=2000/min
-//  - KV 故障 fail-open(log warn 但放行)
-//  - 在 auth 之後執行(從 c.get('user') 拿 sub)
+//  - plan limits 從 PLANS table 取得(free=60, pro=600, trader=2000/min)
+//  - KV 故障 fail-open
+//  - 在 auth 之後執行
 import type { MiddlewareHandler } from 'hono';
 import { getDb, schema, type D1Database } from '@erp/db';
 import { eq } from 'drizzle-orm';
 import type { Env } from '../types.js';
 import type { AuthVariables } from './auth.js';
+import { PLANS, type Plan } from '../plans.js';
 
-const PLAN_LIMITS: Record<string, number> = {
-  free: 60,
-  pro: 600,
-  trader: 2000,
-};
-const DEFAULT_LIMIT = 60;
 const WINDOW_SEC = 60;
 
-async function getPlanLimit(d1: D1Database, userId: string): Promise<number> {
+async function getPlan(d1: D1Database, userId: string): Promise<Plan> {
   try {
     const db = getDb(d1);
     const row = await db
@@ -25,11 +20,11 @@ async function getPlanLimit(d1: D1Database, userId: string): Promise<number> {
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .get();
-    if (!row) return DEFAULT_LIMIT;
-    return PLAN_LIMITS[row.plan] ?? DEFAULT_LIMIT;
+    const p = (row?.plan ?? 'free') as string;
+    return p === 'pro' || p === 'trader' ? p : 'free';
   } catch (e) {
     console.warn(`[rateLimit] plan lookup failed for ${userId}: ${String(e)}`);
-    return DEFAULT_LIMIT;
+    return 'free';
   }
 }
 
@@ -43,7 +38,8 @@ export const rateLimitMiddleware: MiddlewareHandler<{
   const user = c.get('user');
   if (!user) return next();
 
-  const limit = await getPlanLimit(c.env.DB, user.sub);
+  const plan = await getPlan(c.env.DB, user.sub);
+  const limit = PLANS[plan].ratePerMin;
 
   const now = Math.floor(Date.now() / 1000);
   const windowStart = now - (now % WINDOW_SEC);
@@ -55,7 +51,7 @@ export const rateLimitMiddleware: MiddlewareHandler<{
     if (count >= limit) {
       const retryAfter = WINDOW_SEC - (now - windowStart);
       return new Response(
-        JSON.stringify({ error: 'rate_limited', limit, retryAfter }),
+        JSON.stringify({ error: 'rate_limited', limit, retryAfter, plan }),
         {
           status: 429,
           headers: {

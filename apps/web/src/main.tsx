@@ -12,6 +12,7 @@ import Journal from './pages/Journal';
 import Notes from './pages/Notes';
 import Files from './pages/Files';
 import Charts from './pages/Charts';
+import Plans from './pages/Plans';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -31,6 +32,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="notes" element={<Notes />} />
           <Route path="files" element={<Files />} />
         <Route path="charts" element={<Charts />} />
+        <Route path="plans" element={<Plans />} />
         </Route>
       </Routes>
     </BrowserRouter>
