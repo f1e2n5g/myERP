@@ -30,3 +30,29 @@
 ## 部署注意
 - `workers/cron-daily` 觸發時間維持 `7 16 * * *` UTC(台北 00:07)→ 流日解讀會在每日凌晨建立
 - 若要當日流日在更早的時間產生,可改為 `0 16 * * *`(台北 00:00)
+
+## 本機測試驗證(2026-06-11)
+
+pnpm dev:api + pnpm dev:web + pnpm db:migrate:local + pnpm db:seed:local 全部跑通。
+
+### 額外修(本機測試才發現)
+- `wrangler.jsonc` ars.ENVIRONMENT 從 development 改為 dev
+  - 原因:uthMiddleware 雙閘 c.env.ENVIRONMENT === 'dev'(小寫嚴格匹配)
+  - 副作用:top-level ars 會被 deploy 套用,等同把 dev 設定推到 prod
+  - **後續 M1.4 待辦**: 拆 `[env.dev]` / `[env.staging]` / `[env.production]` 三段,本機雙閘留 dev 段,prod 段不帶 `ALLOW_DEV_AUTH`(對應 M1 ADR 決策 10/15)
+
+### 端到端驗證結果
+| 測試 | 結果 |
+|---|---|
+| GET /api/health (X-Dev-User=legacy) | 200 OK |
+| GET /api/charts (legacy) | 200,回傳 seed chart(我(示例))|
+| POST /api/charts/seed-chart-bazi-001/recompute | 200,chartData 填入完整四柱(己巳 丙子 丙寅 甲午)+ 五行 + 8 個大運 |
+| POST /api/chat 「我有哪些命盤?」 | 200,M3 真實回應,toolCall=list_charts |
+| POST /api/chat 「查 seed-chart-bazi-001 大運」 | 200,M3 toolCall=get_chart,正確輸出 8 運 + 目前第 4 運癸酉(2018-2027)|
+| cron-daily GET /run | 200,mystical.readingsCreated=1,流日「丙辰」命中 month、day |
+| cron-daily GET /run 第二次 | 200,mystical.readingsCreated=0(去重)|
+
+### 操作備忘
+- 本機用 `pnpm dev:api`(走 `workers/api/wrangler.jsonc`)時,`wrangler dev` 預設 persist 目錄是 `workers/api/.wrangler/state`(與 `pnpm db:migrate:local` 寫入的根目錄 `.wrangler/state` **不同步**)。
+- 解法:用 `npx wrangler dev --persist-to ../../.wrangler/state -c ./wrangler.jsonc`(已在 `workers/api/package.json` 的 dev 指令可考慮加入,但本任務未改 package.json)
+- AI key 放 `workers/api/.dev.vars`(不是根 `.dev.vars`)— wrangler 從 config 同目錄讀

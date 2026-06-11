@@ -32,8 +32,10 @@
   ],
 
   // Non-secret env vars
+  // TODO(M1.4): 拆 [env.dev]/[env.staging]/[env.production] 三段,top-level 不該是 dev
+  // 暫時 top-level 設 'dev' 以讓本地 wrangler dev 雙閘生效
   "vars": {
-    "ENVIRONMENT": "development"
+    "ENVIRONMENT": "dev"
   },
 
   // Secrets (set via `wrangler secret put <NAME>`, never commit)
