@@ -9,6 +9,7 @@ export default function Journal() {
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<'keyword' | 'semantic'>('keyword');
   const [editing, setEditing] = useState<JournalEntry | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   const reload = () => {
     const params = new URLSearchParams();
@@ -28,6 +29,19 @@ export default function Journal() {
         setSemanticHits([]);
       }
     });
+  };
+
+  const handleSync = async () => {
+    try {
+      setSyncing(true);
+      await api('/api/journal/sync-external', { method: 'POST' });
+      alert('已在背景啟動外部日記同步，系統正非同步生成向量索引(Embeddings)，請稍候 1-2 分鐘並重新整理頁面。');
+    } catch (err) {
+      alert('同步失敗: ' + String(err));
+    } finally {
+      setSyncing(false);
+      reload();
+    }
   };
 
   useEffect(() => {
@@ -79,6 +93,16 @@ export default function Journal() {
             placeholder={mode === 'semantic' ? '語意搜尋(需 Workers AI 啟用)...' : '搜尋內容...'}
             className="input w-48"
           />
+          <button
+            onClick={handleSync}
+            disabled={syncing}
+            className="btn-secondary flex items-center gap-1.5"
+          >
+            <svg className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 1121.253 8H18.2" />
+            </svg>
+            {syncing ? '同步中...' : '同步外部日記'}
+          </button>
           <button
             onClick={() =>
               setEditing({

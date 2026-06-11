@@ -524,8 +524,19 @@ app.post('/api/journal/sync-external', async (c) => {
     return c.json({ error: 'DIARY_DB binding is not configured' }, 400);
   }
   const { syncExternalDiaries } = await import('./sync.js');
-  const result = await syncExternalDiaries(c.env.DB, c.env.DIARY_DB, c.env, userId);
-  return c.json({ data: result });
+  
+  // 在背景執行同步以避免 HTTP 30 秒逾時
+  c.executionCtx.waitUntil(
+    syncExternalDiaries(c.env.DB, c.env.DIARY_DB, c.env, userId, c.executionCtx)
+      .then((res) => {
+        console.log(`[sync] background sync completed:`, res);
+      })
+      .catch((err) => {
+        console.error(`[sync] background sync failed:`, err);
+      })
+  );
+
+  return c.json({ ok: true, message: 'Sync started in background' });
 });
 
 app.patch('/api/journal/:id', async (c) => {

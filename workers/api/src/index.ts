@@ -14,6 +14,6 @@ export default {
   },
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(runScheduledSync(env));
+    ctx.waitUntil(runScheduledSync(env, ctx));
   },
 };

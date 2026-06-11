@@ -31,7 +31,8 @@ export async function syncExternalDiaries(
   d1: D1Database,
   diaryD1: D1Database,
   env: Env,
-  userId: string
+  userId: string,
+  ctx?: any
 ): Promise<{ success: boolean; syncedCount: number }> {
   const uid = assertUserId(userId);
   const db = getDb(d1);
@@ -118,18 +119,24 @@ export async function syncExternalDiaries(
       }
     }
 
-    // Embed content for search
-    try {
-      await embeddings.syncJournalEntry(d1, env, uid, entryId);
-    } catch (e) {
-      console.warn(`[sync] failed to embed synced diary ${entryId}: ${String(e)}`);
+    // Embed content for search in the background (prevent timeout)
+    if (ctx) {
+      ctx.waitUntil(
+        embeddings.syncJournalEntry(d1, env, uid, entryId).catch((e) => {
+          console.warn(`[sync] failed to embed synced diary ${entryId}: ${String(e)}`);
+        })
+      );
+    } else {
+      embeddings.syncJournalEntry(d1, env, uid, entryId).catch((e) => {
+        console.warn(`[sync] failed to embed synced diary ${entryId}: ${String(e)}`);
+      });
     }
   }
 
   return { success: true, syncedCount };
 }
 
-export async function runScheduledSync(env: Env): Promise<void> {
+export async function runScheduledSync(env: Env, ctx?: any): Promise<void> {
   const d1 = env.DB;
   const diaryD1 = env.DIARY_DB;
   if (!d1 || !diaryD1) return;
@@ -144,7 +151,7 @@ export async function runScheduledSync(env: Env): Promise<void> {
   for (const user of usersList) {
     if (user.id === 'anonymous') continue; // Skip dev dummy user
     try {
-      await syncExternalDiaries(d1, diaryD1, env, user.id);
+      await syncExternalDiaries(d1, diaryD1, env, user.id, ctx);
     } catch (e) {
       console.error(`[scheduled-sync] Failed to sync for user ${user.id}:`, e);
     }
