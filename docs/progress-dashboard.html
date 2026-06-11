@@ -46,7 +46,7 @@
   .overall .row strong { font-size: 18px; }
   .overall .row span { color: var(--muted); font-size: 12px; }
   .overall .bar { height: 10px; border-radius: 5px; background: var(--panel2); overflow: hidden; }
-  .overall .bar > div { height: 100%; background: linear-gradient(90deg, #4ade80, #7c9cff); width: 87.5%; }
+  .overall .bar > div { height: 100%; background: linear-gradient(90deg, #4ade80, #7c9cff); width: 100%; }
   .overall .legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .overall .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
   .modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
@@ -77,7 +77,7 @@
 </header>
 <main>
   <div class="overall">
-    <div class="row"><strong>整體進度</strong><span>7 / 8 主階段完成（87.5%）</span></div>
+    <div class="row"><strong>整體進度</strong><span>8 / 8 主階段完成（100%）</span></div>
     <div class="bar"><div></div></div>
     <div class="legend">
       <span><i style="background:#4ade80"></i>完成</span>
@@ -88,8 +88,8 @@
   </div>
 
   <div class="kpis">
-    <div class="kpi ok"><div class="label">完成 Phase</div><div class="value">7</div></div>
-    <div class="kpi skip"><div class="label">跳過</div><div class="value">1</div></div>
+    <div class="kpi ok"><div class="label">完成 Phase</div><div class="value">8</div></div>
+    <div class="kpi skip"><div class="label">跳過</div><div class="value">0</div></div>
     <div class="kpi warn"><div class="label">M1 改造</div><div class="value">DB ✅ / AI ⏳</div></div>
     <div class="kpi next"><div class="label">候選主線</div><div class="value">A 或 B</div></div>
     <div class="kpi debt"><div class="label">技術債</div><div class="value">3 項</div></div>
@@ -103,7 +103,7 @@
       <div class="phase"><div class="tag ok">P2</div><div class="body"><strong>投資 / 期權風控</strong><span>部位 + 多腿 + BS + 風險規則 + 快照/告警 + Yahoo 報價 + 真實 option chain + IV</span></div><div class="bar"><div style="width:100%"></div></div></div>
       <div class="phase"><div class="tag ok">P2.5</div><div class="body"><strong>cron-market</strong><span>自動盤中風控</span></div><div class="bar"><div style="width:100%"></div></div></div>
       <div class="phase"><div class="tag ok">P3</div><div class="body"><strong>日誌 + 知識 + 檔案</strong><span>R2 上傳 + 標籤正規化</span></div><div class="bar"><div style="width:100%"></div></div></div>
-      <div class="phase"><div class="tag skip">P4</div><div class="body"><strong>命理</strong><span>跳過,不在本輪範圍</span></div><div class="bar"><div style="width:0%;background:var(--skip)"></div></div></div>
+      <div class="phase"><div class="tag ok">P4</div><div class="body"><strong>命理</strong><span>八字/紫微/占星 CRUD + 計算 + AI 工具 + cron-daily 流日骨架(<a href="./PHASE_4_DONE.md" style="color:var(--accent)">報告</a>)</span></div><div class="bar"><div style="width:100%"></div></div></div>
       <div class="phase"><div class="tag ok">P5</div><div class="body"><strong>AI 助理層（唯讀）</strong><span>tool calling + 對話滾動摘要（M3 規格多項未驗證）</span></div><div class="bar"><div style="width:100%"></div></div></div>
       <div class="phase"><div class="tag ok">P6</div><div class="body"><strong>整合儀表板</strong><span>30 天淨值曲線 + 跨模組快覽 + AI 對話抽屜</span></div><div class="bar"><div style="width:100%"></div></div></div>
       <div class="phase"><div class="tag ok">P6.5</div><div class="body"><strong>cron-daily</strong><span>每日淨值快照（讓 30 天線圖變真實）；wrangler v4 + jsonc 統一</span></div><div class="bar"><div style="width:100%"></div></div></div>
@@ -119,7 +119,7 @@
       <div class="mod"><h3>財產 / 淨值 <span class="tag ok" style="font-size:11px">P1</span></h3><div class="files">Assets.tsx · networth_history 表</div><ul><li>30 天淨值曲線</li><li>資產 CRUD</li></ul></div>
       <div class="mod"><h3>日誌 / 日記 <span class="tag ok" style="font-size:11px">P3</span></h3><div class="files">journal.ts (16KB) · 標籤正規化</div><ul><li>Journal.tsx</li><li>Markdown 編輯</li><li>語意搜尋（待）</li></ul></div>
       <div class="mod"><h3>知識 / 檔案 <span class="tag ok" style="font-size:11px">P3</span></h3><div class="files">R2 上傳 + D1 metadata</div><ul><li>Notes.tsx</li><li>Files.tsx</li><li>前端直傳 R2</li></ul></div>
-      <div class="mod"><h3>命理 <span class="tag skip" style="font-size:11px">P4</span></h3><div class="files">charts.ts · 0004_phase4_mystical.sql</div><ul><li>Charts.tsx（已存在）</li><li>本輪跳過</li></ul></div>
+      <div class="mod"><h3>命理 <span class="tag ok" style="font-size:11px">P4</span></h3><div class="files">charts.ts + mysticalDaily.ts · 0004_phase4_mystical.sql</div><ul><li>Charts.tsx 三視圖</li><li>AI 工具: list/get/preview</li><li>cron-daily 流日骨架</li></ul></div>
       <div class="mod"><h3>AI 助理（唯讀） <span class="tag ok" style="font-size:11px">P5</span></h3><div class="files">assistant.ts (25KB) · ChatDrawer.tsx</div><ul><li>tool calling 迴圈</li><li>對話滾動摘要</li><li>embeddings.ts</li></ul></div>
       <div class="mod"><h3>排程 <span class="tag ok" style="font-size:11px">P2.5/P6.5</span></h3><div class="files">cron-market / cron-daily</div><ul><li>盤中風控</li><li>每日淨值快照</li></ul></div>
     </div>
@@ -174,3 +174,4 @@
 </main>
 </body>
 </html>
+
