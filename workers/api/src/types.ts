@@ -1,10 +1,13 @@
 // Cloudflare Worker 環境型別
 export interface Env {
   DB: D1Database;
+  KV: KVNamespace;
   CACHE?: KVNamespace;
   STORAGE?: R2Bucket;
   AI?: Ai;
   MEMORY?: Vectorize;
+  // Workers Static Assets(SPA)
+  ASSETS: Fetcher;
   ENVIRONMENT?: string;
   ALLOWED_ORIGINS?: string;
   // M1.2: Cloudflare Access JWT

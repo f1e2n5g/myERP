@@ -11,6 +11,8 @@
 //   * JWK cache TTL 5 分鐘
 import type { Context, MiddlewareHandler } from 'hono';
 import type { Env } from '../types.js';
+import { getDb, schema } from '@erp/db';
+import type { D1Database } from '@erp/db';
 
 export interface AuthUser {
   sub: string;
@@ -149,6 +151,18 @@ function unauthorized(reason: string): Response {
   });
 }
 
+// 確保 users 表有對應記錄,否則業務表 FK 會失敗
+async function upsertUser(db: D1Database, sub: string, email: string): Promise<void> {
+  if (!db || typeof db.prepare !== 'function') {
+    return;
+  }
+  const drizzle = getDb(db);
+  const now = new Date().toISOString();
+  await drizzle.insert(schema.users)
+    .values({ id: sub, email, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({ target: schema.users.id, set: { email, updatedAt: now } });
+}
+
 function getDevUserSub(c: Context<{ Bindings: Env; Variables: AuthVariables }>): string | null {
   const allowDev = c.env.ENVIRONMENT === 'dev' && c.env.ALLOW_DEV_AUTH === 'true';
   if (!allowDev) return null;
@@ -166,7 +180,9 @@ export const authMiddleware: MiddlewareHandler<{
   // 1) Dev 雙閘:在 dev + ALLOW_DEV_AUTH=true 時,X-Dev-User 短路
   const devSub = getDevUserSub(c);
   if (devSub) {
-    c.set('user', { sub: devSub, email: `${devSub}@dev.local` });
+    const email = `${devSub}@dev.local`;
+    c.set('user', { sub: devSub, email });
+    await upsertUser(c.env.DB, devSub, email);
     return next();
   }
 
@@ -186,7 +202,10 @@ export const authMiddleware: MiddlewareHandler<{
 
   try {
     const payload = await verifyJwt(assertion, teamDomain, aud);
-    c.set('user', { sub: payload.sub as string, email: payload.email ?? '' });
+    const sub = payload.sub as string;
+    const email = payload.email ?? '';
+    c.set('user', { sub, email });
+    await upsertUser(c.env.DB, sub, email);
     return next();
   } catch (e) {
     const reason = e instanceof Error ? e.message : 'invalid_token';

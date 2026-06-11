@@ -302,3 +302,13 @@ export interface SearchHit {
   date: string; // journal 為日記日期, note 為 updatedAt
   url: string; // 前端跳轉用
 }
+
+// === Phase 5.5: AI 寫入工具確認機制 ===
+
+export interface PendingConfirmation {
+  token: string;
+  toolName: string;
+  args: Record<string, unknown>;
+  preview: string; // human-readable preview
+  severity: 'normal' | 'high'; // normal = yellow, high = red
+}

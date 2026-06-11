@@ -740,6 +740,17 @@ app.post('/api/chat', async (c) => {
   }
 });
 
+// Phase 5.5: AI 工具確認/拒絕
+app.post('/api/chat/confirm', async (c) => {
+  const env = c.env as Env;
+  const userId = c.get('user').sub;
+  const body = await c.req.json<{ token: string; approved: boolean }>();
+  if (!body.token) return c.json({ ok: false, error: 'missing token' }, 400);
+  const { confirmTool } = await import('./assistant.js');
+  const result = await confirmTool(env, userId, body.token, body.approved);
+  return c.json({ ok: true, data: result });
+});
+
 // 全域錯誤處理
 app.onError((err, c) => {
   const requestId = crypto.randomUUID();

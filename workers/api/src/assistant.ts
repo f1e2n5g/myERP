@@ -6,7 +6,7 @@ import { getDb, schema, assertUserId, type D1Database } from '@erp/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { computeNetWorth } from '@erp/core';
 import type { Env } from './types.js';
-import type { Message, ToolDefinition } from '@erp/types';
+import type { Account, Asset, Message, ToolDefinition, Transaction } from '@erp/types';
 import * as repo from './repo.js';
 import * as positions from './positions.js';
 import * as journal from './journal.js';
@@ -15,8 +15,13 @@ const SYSTEM_PROMPT = `你是「個人 ERP」的 AI 助理，單人使用。
 職責：
 - 查詢並彙整財務、資產、交易、投資部位、風控、日記、筆記資料
 - 用繁體中文自然語言回答
-- 只透過工具讀取資料，不編造數字
-- 涉及金錢、刪除等不可逆操作一律不執行（目前為唯讀模式）
+- 只透過工具讀取或寫入資料，不編造數字
+- 你現在可以執行寫入操作（記帳、新增日記、新增帳戶等）
+- 涉及金錢的操作（記帳、新增帳戶/資產/部位）系統會自動觸發二次確認，使用者會看到確認框
+- 新增日記和筆記可直接執行，不需確認
+- 不支援刪除操作（安全考量）
+- 記帳前請先用 list_accounts 確認帳戶 ID
+- 投資部位僅做記錄，不會真的下單
 - 回答簡潔，用具體數字與日期`;
 
 // === 滾動摘要設定（避免長對話撐爆 token） ===
@@ -158,6 +163,169 @@ export const READ_ONLY_TOOLS: ToolDefinition[] = [
   },
 ];
 
+export const WRITE_TOOLS: ToolDefinition[] = [
+  {
+    name: 'add_transaction',
+    description: '新增一筆交易記錄（記帳）。會自動更新帳戶餘額。需要二次確認。',
+    parameters: {
+      type: 'object',
+      properties: {
+        accountId: { type: 'string', description: '帳戶 ID（先用 list_accounts 查）' },
+        date: { type: 'string', description: '日期 YYYY-MM-DD' },
+        amount: { type: 'number', description: '金額（正數）' },
+        currency: { type: 'string', enum: ['TWD', 'USD', 'JPY', 'EUR', 'HKD', 'GBP'] },
+        direction: { type: 'string', enum: ['income', 'expense', 'transfer'] },
+        category: {
+          type: 'string',
+          enum: ['salary', 'food', 'transport', 'housing', 'utilities', 'entertainment', 'health', 'shopping', 'transfer', 'investment', 'tax', 'other'],
+        },
+        merchant: { type: 'string', description: '商家名稱（選填）' },
+        note: { type: 'string', description: '備註（選填）' },
+      },
+      required: ['accountId', 'date', 'amount', 'currency', 'direction', 'category'],
+    },
+  },
+  {
+    name: 'add_journal_entry',
+    description: '新增一篇日記',
+    parameters: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: '日期 YYYY-MM-DD' },
+        contentMd: { type: 'string', description: '日記內容（Markdown）' },
+        mood: { type: 'number', description: '心情 1-5（選填）' },
+        tags: { type: 'array', items: { type: 'string' }, description: '標籤（選填）' },
+      },
+      required: ['date', 'contentMd'],
+    },
+  },
+  {
+    name: 'add_note',
+    description: '新增一則筆記',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '標題' },
+        contentMd: { type: 'string', description: '內容（Markdown）' },
+        tags: { type: 'array', items: { type: 'string' }, description: '標籤（選填）' },
+      },
+      required: ['title', 'contentMd'],
+    },
+  },
+  {
+    name: 'create_account',
+    description: '新增一個銀行/金融帳戶。需要二次確認。',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '帳戶名稱' },
+        bank: { type: 'string', description: '銀行名稱（選填）' },
+        currency: { type: 'string', enum: ['TWD', 'USD', 'JPY', 'EUR', 'HKD', 'GBP'] },
+        type: { type: 'string', enum: ['checking', 'savings', 'credit', 'cash', 'investment'] },
+        balance: { type: 'number', description: '初始餘額' },
+      },
+      required: ['name', 'currency', 'type', 'balance'],
+    },
+  },
+  {
+    name: 'create_asset',
+    description: '新增一項資產（不動產、車輛、貴重物品等）。需要二次確認。',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '資產名稱' },
+        category: { type: 'string', enum: ['real_estate', 'vehicle', 'valuable', 'account', 'investment', 'other'] },
+        cost: { type: 'number', description: '取得成本' },
+        currentValue: { type: 'number', description: '目前估值' },
+        acquiredAt: { type: 'string', description: '取得日期 YYYY-MM-DD（選填）' },
+        note: { type: 'string', description: '備註（選填）' },
+      },
+      required: ['name', 'category', 'cost', 'currentValue'],
+    },
+  },
+  {
+    name: 'create_position',
+    description: '新增一個投資/期權部位記錄（僅記錄，不會真的下單）。需要二次確認。',
+    parameters: {
+      type: 'object',
+      properties: {
+        symbol: { type: 'string', description: '標的代碼' },
+        strategy: {
+          type: 'string',
+          enum: ['long_call', 'long_put', 'short_call', 'short_put', 'vertical_spread', 'iron_condor', 'straddle', 'strangle', 'butterfly', 'custom'],
+        },
+        contracts: { type: 'number', description: '合約數' },
+        netPremium: { type: 'number', description: '淨權利金（正=收到, 負=付出）' },
+        underlyingPriceAtOpen: { type: 'number', description: '建倉時標的價格（選填）' },
+        note: { type: 'string', description: '備註（選填）' },
+        legs: {
+          type: 'array',
+          description: '期權腿',
+          items: {
+            type: 'object',
+            properties: {
+              action: { type: 'string', enum: ['buy', 'sell'] },
+              optionType: { type: 'string', enum: ['call', 'put'] },
+              strike: { type: 'number' },
+              expiry: { type: 'string', description: 'YYYY-MM-DD' },
+              premium: { type: 'number' },
+              quantity: { type: 'number' },
+            },
+            required: ['action', 'optionType', 'strike', 'expiry', 'premium', 'quantity'],
+          },
+        },
+      },
+      required: ['symbol', 'strategy', 'contracts', 'netPremium'],
+    },
+  },
+  {
+    name: 'update_asset_value',
+    description: '更新某項資產的目前估值。需要二次確認。',
+    parameters: {
+      type: 'object',
+      properties: {
+        assetId: { type: 'string', description: '資產 ID' },
+        currentValue: { type: 'number', description: '新的估值' },
+      },
+      required: ['assetId', 'currentValue'],
+    },
+  },
+];
+
+// 合併所有工具
+export const ALL_TOOLS: ToolDefinition[] = [...READ_ONLY_TOOLS, ...WRITE_TOOLS];
+
+// 工具安全等級
+type ToolSafety = 'auto' | 'confirm';
+
+const TOOL_SAFETY: Record<string, ToolSafety> = {
+  // 讀取類 - auto
+  get_net_worth: 'auto',
+  list_accounts: 'auto',
+  list_transactions: 'auto',
+  list_positions: 'auto',
+  list_risk_alerts: 'auto',
+  search_journal: 'auto',
+  search_notes: 'auto',
+  list_charts: 'auto',
+  get_chart: 'auto',
+  compute_chart_preview: 'auto',
+  list_readings: 'auto',
+  // 寫入類 - 低風險, auto
+  add_journal_entry: 'auto',
+  add_note: 'auto',
+  // 寫入類 - 需確認
+  add_transaction: 'confirm',
+  create_account: 'confirm',
+  create_asset: 'confirm',
+  create_position: 'confirm',
+  update_asset_value: 'confirm',
+};
+
+function getToolSafety(name: string): ToolSafety {
+  return TOOL_SAFETY[name] ?? 'confirm'; // 未知工具預設需確認
+}
+
 // === 工具執行 (M1.3:收 userId,強制注入) ===
 
 export async function executeTool(
@@ -229,6 +397,81 @@ export async function executeTool(
         scope: args.scope as 'natal' | 'decade' | 'yearly' | 'monthly' | 'daily' | 'question' | undefined,
         limit: (args.limit as number | undefined) ?? 20,
       });
+    }
+    case 'add_transaction':
+      return repo.createTransaction(d1, uid, {
+        accountId: args.accountId as string,
+        date: args.date as string,
+        amount: args.amount as number,
+        currency: (args.currency as string ?? 'TWD') as Transaction['currency'],
+        direction: args.direction as 'income' | 'expense' | 'transfer',
+        category: args.category as Transaction['category'],
+        merchant: (args.merchant as string) ?? null,
+        note: (args.note as string) ?? null,
+      });
+    case 'add_journal_entry':
+      return journal.createJournal(d1, uid, {
+        date: args.date as string,
+        contentMd: args.contentMd as string,
+        mood: (args.mood as number) ?? null,
+        weather: null,
+        tags: (args.tags as string[]) ?? [],
+      });
+    case 'add_note':
+      return journal.createNote(d1, uid, {
+        title: args.title as string,
+        contentMd: args.contentMd as string,
+        tags: (args.tags as string[]) ?? [],
+      });
+    case 'create_account':
+      return repo.createAccount(d1, uid, {
+        name: args.name as string,
+        bank: (args.bank as string) ?? null,
+        currency: args.currency as Account['currency'],
+        type: args.type as Account['type'],
+        balance: args.balance as number,
+      });
+    case 'create_asset':
+      return repo.createAsset(d1, uid, {
+        name: args.name as string,
+        category: args.category as Asset['category'],
+        cost: args.cost as number,
+        currentValue: args.currentValue as number,
+        acquiredAt: (args.acquiredAt as string) ?? '',
+        note: (args.note as string) ?? null,
+      });
+    case 'create_position': {
+      const rawLegs = (args.legs as Array<{
+        action: string; optionType: string; strike: number;
+        expiry: string; premium: number; quantity: number;
+      }>) ?? [];
+      return positions.createPosition(d1, uid, {
+        symbol: args.symbol as string,
+        strategy: args.strategy as string as import('@erp/types').OptionStrategy,
+        openedAt: new Date().toISOString().slice(0, 10),
+        contracts: args.contracts as number,
+        netPremium: args.netPremium as number,
+        underlyingPriceAtOpen: (args.underlyingPriceAtOpen as number) ?? null,
+        note: (args.note as string) ?? null,
+        legs: rawLegs.map((leg, i) => ({
+          legIndex: i,
+          action: leg.action as 'buy' | 'sell',
+          optionType: leg.optionType as 'call' | 'put',
+          strike: leg.strike,
+          expiry: leg.expiry,
+          premium: leg.premium,
+          quantity: leg.quantity,
+          id: '',
+          positionId: '',
+        })),
+      });
+    }
+    case 'update_asset_value': {
+      const updated = await repo.updateAsset(d1, uid, args.assetId as string, {
+        currentValue: args.currentValue as number,
+      });
+      if (!updated) throw new Error(`asset not found: ${args.assetId}`);
+      return updated;
     }
     default:
       throw new Error(`Unknown tool: ${name}`);
@@ -483,6 +726,34 @@ function buildClaudeHistory(history: HistoryMsg[]): ClaudeMsg[] {
 
 type ToolLog = Array<{ name: string; args: Record<string, unknown>; result: unknown }>;
 
+// === 確認預覽：生成人類可讀的工具呼叫摘要 ===
+
+function generatePreview(toolName: string, args: Record<string, unknown>): string {
+  switch (toolName) {
+    case 'add_transaction': {
+      const dir = args.direction === 'income' ? '收入' : args.direction === 'expense' ? '支出' : '轉帳';
+      return `記帳：${dir} ${args.currency} ${args.amount}\n類別：${args.category}${args.merchant ? `\n商家：${args.merchant}` : ''}${args.note ? `\n備註：${args.note}` : ''}\n日期：${args.date}\n帳戶 ID：${args.accountId}`;
+    }
+    case 'create_account':
+      return `新增帳戶：${args.name}\n銀行：${args.bank ?? '(無)'}\n幣別：${args.currency}\n類型：${args.type}\n初始餘額：${args.balance}`;
+    case 'create_asset':
+      return `新增資產：${args.name}\n類別：${args.category}\n成本：${args.cost}\n估值：${args.currentValue}${args.acquiredAt ? `\n取得日期：${args.acquiredAt}` : ''}`;
+    case 'create_position': {
+      const legs = (args.legs as unknown[]) ?? [];
+      return `新增部位：${args.symbol} (${args.strategy})\n合約數：${args.contracts}\n淨權利金：${args.netPremium}${legs.length ? `\n腿數：${legs.length}` : ''}`;
+    }
+    case 'update_asset_value':
+      return `更新資產估值\n資產 ID：${args.assetId}\n新估值：${args.currentValue}`;
+    default:
+      return `工具：${toolName}\n參數：${JSON.stringify(args, null, 2).slice(0, 300)}`;
+  }
+}
+
+function getToolSeverity(toolName: string): 'normal' | 'high' {
+  if (toolName === 'create_position') return 'high';
+  return 'normal';
+}
+
 async function runClaudeLoop(
   d1: D1Database,
   userId: string,
@@ -493,7 +764,8 @@ async function runClaudeLoop(
   model: string,
   headSummary: string | null = null,
   ragContext: string | null = null,
-): Promise<{ reply: string; toolCalls: ToolLog }> {
+  kv: KVNamespace,
+): Promise<{ reply: string; toolCalls: ToolLog; pendingConfirmation?: ChatResponse['pendingConfirmation'] }> {
   const uid = assertUserId(userId);
   const msgs = buildClaudeHistory(history);
   msgs.push({ role: 'user', content: userMessage });
@@ -521,7 +793,7 @@ async function runClaudeLoop(
         model,
         system: systemPrompt,
         messages: msgs,
-        tools: READ_ONLY_TOOLS.map((t) => ({
+        tools: ALL_TOOLS.map((t) => ({
           name: t.name,
           description: t.description,
           input_schema: t.parameters,
@@ -563,6 +835,34 @@ async function runClaudeLoop(
 
     const toolResults: Array<{ type: 'tool_result'; tool_use_id: string; content: string }> = [];
     for (const tu of toolUses) {
+      // 檢查是否需要確認
+      if (getToolSafety(tu.name) === 'confirm') {
+        const token = crypto.randomUUID();
+        const pending = {
+          userId: uid,
+          conversationId,
+          toolCallId: tu.id,
+          toolName: tu.name,
+          args: tu.input,
+        };
+        await kv.put(`pending:${token}`, JSON.stringify(pending), { expirationTtl: 300 });
+
+        // 記錄 audit (pending 狀態)
+        await writeAudit(d1, uid, conversationId, tu.name, tu.input, { status: 'pending_confirmation' }, 'ok');
+
+        return {
+          reply: '',
+          toolCalls: toolLog,
+          pendingConfirmation: {
+            token,
+            toolName: tu.name,
+            args: tu.input,
+            preview: generatePreview(tu.name, tu.input),
+            severity: getToolSeverity(tu.name),
+          },
+        };
+      }
+
       let result: unknown;
       let status: 'ok' | 'error' = 'ok';
       try {
@@ -620,7 +920,8 @@ async function runOpenAILoop(
   model: string,
   headSummary: string | null = null,
   ragContext: string | null = null,
-): Promise<{ reply: string; toolCalls: ToolLog }> {
+  kv: KVNamespace,
+): Promise<{ reply: string; toolCalls: ToolLog; pendingConfirmation?: ChatResponse['pendingConfirmation'] }> {
   const uid = assertUserId(userId);
   let systemContent = SYSTEM_PROMPT;
   if (ragContext) {
@@ -645,7 +946,7 @@ async function runOpenAILoop(
       body: JSON.stringify({
         model,
         messages: msgs,
-        tools: READ_ONLY_TOOLS.map((t) => ({
+        tools: ALL_TOOLS.map((t) => ({
           type: 'function',
           function: { name: t.name, description: t.description, parameters: t.parameters },
         })),
@@ -696,6 +997,34 @@ async function runOpenAILoop(
     });
 
     for (const tc of internalCalls) {
+      // 檢查是否需要確認
+      if (getToolSafety(tc.name) === 'confirm') {
+        const token = crypto.randomUUID();
+        const pending = {
+          userId: uid,
+          conversationId,
+          toolCallId: tc.id,
+          toolName: tc.name,
+          args: tc.args,
+        };
+        await kv.put(`pending:${token}`, JSON.stringify(pending), { expirationTtl: 300 });
+
+        // 記錄 audit (pending 狀態)
+        await writeAudit(d1, uid, conversationId, tc.name, tc.args, { status: 'pending_confirmation' }, 'ok');
+
+        return {
+          reply: '',
+          toolCalls: toolLog,
+          pendingConfirmation: {
+            token,
+            toolName: tc.name,
+            args: tc.args,
+            preview: generatePreview(tc.name, tc.args),
+            severity: getToolSeverity(tc.name),
+          },
+        };
+      }
+
       let result: unknown;
       let status: 'ok' | 'error' = 'ok';
       try {
@@ -726,6 +1055,13 @@ interface ChatResponse {
   conversationId: string;
   reply: string;
   toolCalls: ToolLog;
+  pendingConfirmation?: {
+    token: string;
+    toolName: string;
+    args: Record<string, unknown>;
+    preview: string;
+    severity: 'normal' | 'high';
+  };
 }
 
 export async function chat(env: Env, req: ChatRequest, userId: string): Promise<ChatResponse> {
@@ -855,7 +1191,7 @@ export async function chat(env: Env, req: ChatRequest, userId: string): Promise<
     console.warn(`[assistant] RAG failed: ${String(e)}`);
   }
 
-  let result: { reply: string; toolCalls: ToolLog };
+  let result: { reply: string; toolCalls: ToolLog; pendingConfirmation?: ChatResponse['pendingConfirmation'] };
 
   if (anthropicKey) {
     const model = env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-6';
@@ -869,6 +1205,7 @@ export async function chat(env: Env, req: ChatRequest, userId: string): Promise<
       model,
       headSummary,
       ragContext,
+      env.KV,
     );
   } else {
     const baseUrl = env.MINIMAX_BASE_URL ?? 'https://api.minimax.chat/v1';
@@ -884,8 +1221,117 @@ export async function chat(env: Env, req: ChatRequest, userId: string): Promise<
       model,
       headSummary,
       ragContext,
+      env.KV,
     );
   }
 
   return { conversationId, ...result };
+}
+
+// === 確認/拒絕待確認的工具呼叫 ===
+
+export async function confirmTool(
+  env: Env,
+  userId: string,
+  token: string,
+  approved: boolean,
+): Promise<ChatResponse> {
+  const uid = assertUserId(userId);
+  const raw = await env.KV.get(`pending:${token}`);
+  if (!raw) {
+    return {
+      conversationId: '',
+      reply: '⚠️ 確認已過期或無效，請重新操作。',
+      toolCalls: [],
+    };
+  }
+
+  const pending = JSON.parse(raw) as {
+    userId: string;
+    conversationId: string;
+    toolCallId: string;
+    toolName: string;
+    args: Record<string, unknown>;
+  };
+
+  // 驗證 userId
+  if (pending.userId !== uid) {
+    return {
+      conversationId: '',
+      reply: '⚠️ 權限不符。',
+      toolCalls: [],
+    };
+  }
+
+  // 刪除 token（單次使用）
+  await env.KV.delete(`pending:${token}`);
+
+  const { conversationId, toolCallId, toolName, args } = pending;
+
+  if (!approved) {
+    // 使用者拒絕：寫 audit + 告知 AI
+    await writeAudit(env.DB, uid, conversationId, toolName, args, { status: 'rejected_by_user' }, 'ok');
+    await appendMsg(env.DB, uid, conversationId, 'tool', JSON.stringify({ status: 'rejected_by_user', message: '使用者已取消此操作' }), null, toolCallId);
+
+    // 繼續 agent loop 讓 AI 回覆「已取消」
+    const history = (await getMessages(env.DB, uid, conversationId))
+      .filter((m) => m.role !== 'system')
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        toolCalls: m.toolCalls as InternalToolCall[] | null,
+        toolCallId: m.toolCallId,
+      }));
+
+    const anthropicKey = env.ANTHROPIC_API_KEY;
+    if (anthropicKey) {
+      const model = env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-6';
+      const result = await runClaudeLoop(env.DB, uid, conversationId, history, '', anthropicKey, model, null, null, env.KV);
+      return { conversationId, ...result };
+    } else {
+      const minimaxKey = env.MINIMAX_API_KEY!;
+      const baseUrl = env.MINIMAX_BASE_URL ?? 'https://api.minimax.chat/v1';
+      const model = env.MINIMAX_MODEL ?? 'M3';
+      const result = await runOpenAILoop(env.DB, uid, conversationId, history, '', minimaxKey, baseUrl, model, null, null, env.KV);
+      return { conversationId, ...result };
+    }
+  }
+
+  // 使用者確認：執行工具
+  let result: unknown;
+  let status: 'ok' | 'error' = 'ok';
+  try {
+    result = await executeTool(env.DB, uid, toolName, args);
+  } catch (e) {
+    result = { error: String(e) };
+    status = 'error';
+  }
+
+  await writeAudit(env.DB, uid, conversationId, toolName, args, result, status);
+  await appendMsg(env.DB, uid, conversationId, 'tool', JSON.stringify(result), null, toolCallId);
+
+  // 繼續 agent loop
+  const history = (await getMessages(env.DB, uid, conversationId))
+    .filter((m) => m.role !== 'system')
+    .map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      toolCalls: m.toolCalls as InternalToolCall[] | null,
+      toolCallId: m.toolCallId,
+    }));
+
+  const anthropicKey = env.ANTHROPIC_API_KEY;
+  if (anthropicKey) {
+    const model = env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-6';
+    const result2 = await runClaudeLoop(env.DB, uid, conversationId, history, '', anthropicKey, model, null, null, env.KV);
+    return { conversationId, ...result2 };
+  } else {
+    const minimaxKey = env.MINIMAX_API_KEY!;
+    const baseUrl = env.MINIMAX_BASE_URL ?? 'https://api.minimax.chat/v1';
+    const model = env.MINIMAX_MODEL ?? 'M3';
+    const result2 = await runOpenAILoop(env.DB, uid, conversationId, history, '', minimaxKey, baseUrl, model, null, null, env.KV);
+    return { conversationId, ...result2 };
+  }
 }

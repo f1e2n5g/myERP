@@ -15,6 +15,14 @@ export default function ChatDrawer() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] = useState<{
+    token: string;
+    toolName: string;
+    args: Record<string, unknown>;
+    preview: string;
+    severity: 'normal' | 'high';
+  } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -38,7 +46,7 @@ export default function ChatDrawer() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 9999, behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, pendingConfirmation]);
 
   const send = async () => {
     if (!input.trim() || sending) return;
@@ -54,11 +62,36 @@ export default function ChatDrawer() {
     setInput('');
     try {
       const res = await api<{
-        data: { conversationId: string; reply: string; toolCalls: unknown[] };
+        data: {
+          conversationId: string;
+          reply: string;
+          toolCalls: unknown[];
+          pendingConfirmation?: {
+            token: string;
+            toolName: string;
+            args: Record<string, unknown>;
+            preview: string;
+            severity: 'normal' | 'high';
+          };
+        };
       }>('/api/chat', {
         method: 'POST',
         body: JSON.stringify({ conversationId: conversationId ?? undefined, userMessage: text }),
       });
+
+      // 若 API 回傳需要確認的操作，顯示確認卡片
+      if (res.data.pendingConfirmation) {
+        setPendingConfirmation(res.data.pendingConfirmation);
+        setConversationId(res.data.conversationId);
+        if (res.data.conversationId) {
+          const ms = await api<{ data: Message[] }>(
+            `/api/chat/conversations/${res.data.conversationId}/messages`,
+          );
+          setMessages(ms.data);
+        }
+        return;
+      }
+
       const newConvId = res.data.conversationId;
       if (!newConvId) {
         const replyMsg: Message = {
@@ -81,9 +114,48 @@ export default function ChatDrawer() {
     }
   };
 
+  // 確認或取消 AI 助理的寫入操作
+  const handleConfirm = async (approved: boolean) => {
+    if (!pendingConfirmation || confirming) return;
+    setConfirming(true);
+    setError(null);
+    try {
+      const res = await api<{
+        data: {
+          conversationId: string;
+          reply: string;
+          toolCalls: unknown[];
+          pendingConfirmation?: typeof pendingConfirmation;
+        };
+      }>('/api/chat/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ token: pendingConfirmation.token, approved }),
+      });
+      setPendingConfirmation(null);
+
+      // 若仍需要下一次確認（少見，但仍處理）
+      if (res.data.pendingConfirmation) {
+        setPendingConfirmation(res.data.pendingConfirmation);
+      }
+
+      if (res.data.conversationId) {
+        setConversationId(res.data.conversationId);
+        const ms = await api<{ data: Message[] }>(
+          `/api/chat/conversations/${res.data.conversationId}/messages`,
+        );
+        setMessages(ms.data);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   const startNew = () => {
     setConversationId(null);
     setMessages([]);
+    setPendingConfirmation(null);
   };
 
   return (
@@ -177,6 +249,61 @@ export default function ChatDrawer() {
                 </div>
               </div>
             ))}
+            {/* 確認卡片 — AI 助理等待使用者確認寫入操作 */}
+            {pendingConfirmation && (
+              <div className={`mx-2 rounded-2xl border-2 p-4 animate-fade-in ${
+                pendingConfirmation.severity === 'high'
+                  ? 'border-red-300 bg-red-50'
+                  : 'border-amber-300 bg-amber-50'
+              }`}>
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="text-lg">
+                    {pendingConfirmation.severity === 'high' ? '🔴' : '⚠️'}
+                  </span>
+                  <span className={`text-sm font-semibold ${
+                    pendingConfirmation.severity === 'high' ? 'text-red-700' : 'text-amber-700'
+                  }`}>
+                    AI 助理想要執行以下操作：
+                  </span>
+                </div>
+
+                <div className="mb-3">
+                  <div className={`text-xs font-medium mb-1.5 ${
+                    pendingConfirmation.severity === 'high' ? 'text-red-600' : 'text-amber-600'
+                  }`}>
+                    {toolNameToLabel(pendingConfirmation.toolName)}
+                  </div>
+                  <div className={`rounded-xl p-3 text-sm whitespace-pre-wrap leading-relaxed ${
+                    pendingConfirmation.severity === 'high'
+                      ? 'bg-white/80 text-red-900 border border-red-200/60'
+                      : 'bg-white/80 text-amber-900 border border-amber-200/60'
+                  }`}>
+                    {pendingConfirmation.preview}
+                  </div>
+                </div>
+
+                <div className="flex gap-2 justify-end">
+                  <button
+                    onClick={() => handleConfirm(false)}
+                    disabled={confirming}
+                    className="px-4 py-1.5 text-sm rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100 transition-colors disabled:opacity-50"
+                  >
+                    取消
+                  </button>
+                  <button
+                    onClick={() => handleConfirm(true)}
+                    disabled={confirming}
+                    className={`px-4 py-1.5 text-sm rounded-lg text-white transition-colors disabled:opacity-50 ${
+                      pendingConfirmation.severity === 'high'
+                        ? 'bg-red-500 hover:bg-red-600'
+                        : 'bg-amber-500 hover:bg-amber-600'
+                    }`}
+                  >
+                    {confirming ? '處理中...' : '✅ 確認執行'}
+                  </button>
+                </div>
+              </div>
+            )}
             {sending && (
               <div className="flex justify-start">
                 <div className="bg-slate-100 rounded-2xl rounded-bl-md px-4 py-3">
@@ -225,4 +352,18 @@ export default function ChatDrawer() {
       )}
     </>
   );
+}
+
+/** 工具名稱 → 中文標籤對應 */
+function toolNameToLabel(name: string): string {
+  const labels: Record<string, string> = {
+    add_transaction: '📝 新增交易',
+    add_journal_entry: '📓 新增日記',
+    add_note: '📋 新增筆記',
+    create_account: '🏦 新增帳戶',
+    create_asset: '🏠 新增資產',
+    create_position: '📈 新增投資部位',
+    update_asset_value: '💰 更新資產估值',
+  };
+  return labels[name] ?? `🔧 ${name}`;
 }
