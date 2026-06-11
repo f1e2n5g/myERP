@@ -6,6 +6,7 @@ import { computeNetWorth } from '@erp/core';
 import { and, eq, ne } from 'drizzle-orm';
 import type { Account, Asset } from '@erp/types';
 import { loadFxRates } from '../../api/src/systemProfile.js';
+import { runMysticalDaily } from './mysticalDaily.js';
 
 export interface Env {
   DB: D1Database;
@@ -127,6 +128,18 @@ export default {
       if (r.errors.length > 0) {
         console.warn(`[cron-daily] errors: ${r.errors.join('; ')}`);
       }
+      // M2.5: 每日流日推演(命理模組)
+      try {
+        const m = await runMysticalDaily(env);
+        console.log(
+          `[cron-daily] mystical charts=${m.chartsScanned} readings=${m.readingsCreated} errors=${m.errors.length}`,
+        );
+        if (m.errors.length > 0) {
+          console.warn(`[cron-daily] mystical errors: ${m.errors.join('; ')}`);
+        }
+      } catch (e) {
+        console.error(`[cron-daily] mystical fatal: ${String(e)}`);
+      }
     } catch (e) {
       console.error(`[cron-daily] fatal: ${String(e)}`);
     }
@@ -137,8 +150,8 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/run') {
       try {
-        const r = await snapshotAll(env);
-        return Response.json({ ok: true, data: r });
+        const [r, m] = await Promise.all([snapshotAll(env), runMysticalDaily(env)]);
+        return Response.json({ ok: true, data: { snapshot: r, mystical: m } });
       } catch (e) {
         return Response.json({ ok: false, error: String(e) }, { status: 500 });
       }

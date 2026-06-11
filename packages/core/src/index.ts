@@ -10,3 +10,4 @@ export * from './bazi.js';
 export * from './ziwei.js';
 export * from './astrology.js';
 export * from './embeddings.js';
+export * from './mysticalTrends.js';
