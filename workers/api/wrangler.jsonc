@@ -61,6 +61,12 @@
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
       ],
+      "vectorize": [
+        { "binding": "MEMORY", "index_name": "erp-semantic" }
+      ],
+      "ai": {
+        "binding": "AI"
+      },
       "vars": {
         "ENVIRONMENT": "dev",
         "ALLOW_DEV_AUTH": "true",
@@ -95,6 +101,12 @@
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
       ],
+      "vectorize": [
+        { "binding": "MEMORY", "index_name": "erp-semantic" }
+      ],
+      "ai": {
+        "binding": "AI"
+      },
       "vars": {
         "ENVIRONMENT": "staging",
         "ALLOWED_ORIGINS": "https://staging.example.com"
@@ -127,9 +139,15 @@
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
       ],
+      "vectorize": [
+        { "binding": "MEMORY", "index_name": "erp-semantic" }
+      ],
+      "ai": {
+        "binding": "AI"
+      },
       "vars": {
         "ENVIRONMENT": "production",
-        "ALLOWED_ORIGINS": "https://app.example.com"
+        "ALLOWED_ORIGINS": "https://personal-erp-api-production.f1e2n5g.workers.dev"
       }
     }
   }

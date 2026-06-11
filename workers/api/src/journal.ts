@@ -213,20 +213,33 @@ async function enrichJournal(
   const db = getDb(d1);
   const uid = assertUserId(userId);
   const ids = rows.map((r) => r.id);
-  const joins = await db
-    .select()
-    .from(schema.journalEntryTags)
-    .where(and(eq(schema.journalEntryTags.userId, uid), inArray(schema.journalEntryTags.entryId, ids)))
-    .all();
+  
+  const joins: (typeof schema.journalEntryTags.$inferSelect)[] = [];
+  const chunkSize = 50;
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunkIds = ids.slice(i, i + chunkSize);
+    const chunkJoins = await db
+      .select()
+      .from(schema.journalEntryTags)
+      .where(and(eq(schema.journalEntryTags.userId, uid), inArray(schema.journalEntryTags.entryId, chunkIds)))
+      .all();
+    joins.push(...chunkJoins);
+  }
+
   const tagIds = [...new Set(joins.map((j) => j.tagId))];
-  const tagRows =
-    tagIds.length > 0
-      ? await db
-          .select()
-          .from(schema.tags)
-          .where(and(eq(schema.tags.userId, uid), inArray(schema.tags.id, tagIds)))
-          .all()
-      : [];
+  const tagRows: (typeof schema.tags.$inferSelect)[] = [];
+  if (tagIds.length > 0) {
+    for (let i = 0; i < tagIds.length; i += chunkSize) {
+      const chunkTagIds = tagIds.slice(i, i + chunkSize);
+      const chunkTags = await db
+        .select()
+        .from(schema.tags)
+        .where(and(eq(schema.tags.userId, uid), inArray(schema.tags.id, chunkTagIds)))
+        .all();
+      tagRows.push(...chunkTags);
+    }
+  }
+
   const tagMap = new Map(tagRows.map((t) => [t.id, t.name]));
   const tagsByEntry = new Map<string, string[]>();
   for (const j of joins) {
@@ -363,20 +376,33 @@ async function enrichNotes(
   const db = getDb(d1);
   const uid = assertUserId(userId);
   const ids = rows.map((r) => r.id);
-  const joins = await db
-    .select()
-    .from(schema.noteTags)
-    .where(and(eq(schema.noteTags.userId, uid), inArray(schema.noteTags.noteId, ids)))
-    .all();
+  
+  const joins: (typeof schema.noteTags.$inferSelect)[] = [];
+  const chunkSize = 50;
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunkIds = ids.slice(i, i + chunkSize);
+    const chunkJoins = await db
+      .select()
+      .from(schema.noteTags)
+      .where(and(eq(schema.noteTags.userId, uid), inArray(schema.noteTags.noteId, chunkIds)))
+      .all();
+    joins.push(...chunkJoins);
+  }
+
   const tagIds = [...new Set(joins.map((j) => j.tagId))];
-  const tagRows =
-    tagIds.length > 0
-      ? await db
-          .select()
-          .from(schema.tags)
-          .where(and(eq(schema.tags.userId, uid), inArray(schema.tags.id, tagIds)))
-          .all()
-      : [];
+  const tagRows: (typeof schema.tags.$inferSelect)[] = [];
+  if (tagIds.length > 0) {
+    for (let i = 0; i < tagIds.length; i += chunkSize) {
+      const chunkTagIds = tagIds.slice(i, i + chunkSize);
+      const chunkTags = await db
+        .select()
+        .from(schema.tags)
+        .where(and(eq(schema.tags.userId, uid), inArray(schema.tags.id, chunkTagIds)))
+        .all();
+      tagRows.push(...chunkTags);
+    }
+  }
+
   const tagMap = new Map(tagRows.map((t) => [t.id, t.name]));
   const tagsByNote = new Map<string, string[]>();
   for (const j of joins) {
