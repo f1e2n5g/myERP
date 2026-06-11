@@ -518,6 +518,16 @@ app.post('/api/journal', async (c) => {
   return c.json({ data }, 201);
 });
 
+app.post('/api/journal/sync-external', async (c) => {
+  const userId = c.get('user').sub;
+  if (!c.env.DIARY_DB) {
+    return c.json({ error: 'DIARY_DB binding is not configured' }, 400);
+  }
+  const { syncExternalDiaries } = await import('./sync.js');
+  const result = await syncExternalDiaries(c.env.DB, c.env.DIARY_DB, c.env, userId);
+  return c.json({ data: result });
+});
+
 app.patch('/api/journal/:id', async (c) => {
   const userId = c.get('user').sub;
   const id = c.req.param('id');

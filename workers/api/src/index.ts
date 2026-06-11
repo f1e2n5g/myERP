@@ -2,6 +2,7 @@
 // 顯式分支:避免 routes.ts 頂層的 cors/auth/rateLimit middleware 對靜態檔案請求也跑
 import app from './routes.js';
 import type { Env } from './types.js';
+import { runScheduledSync } from './sync.js';
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -10,5 +11,9 @@ export default {
       return app.fetch(request, env, ctx);
     }
     return env.ASSETS.fetch(request);
+  },
+
+  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledSync(env));
   },
 };

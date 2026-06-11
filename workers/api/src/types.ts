@@ -1,6 +1,7 @@
 // Cloudflare Worker 環境型別
 export interface Env {
   DB: D1Database;
+  DIARY_DB?: D1Database;
   KV: KVNamespace;
   CACHE?: KVNamespace;
   STORAGE?: R2Bucket;

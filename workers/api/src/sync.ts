@@ -1,0 +1,152 @@
+import { getDb, schema, assertUserId } from '@erp/db';
+import { eq, and } from 'drizzle-orm';
+import * as embeddings from './embeddings.js';
+import type { Env } from './types.js';
+
+interface ExternalDiary {
+  id: number;
+  entry_date: string;
+  raw_content: string | null;
+  mood: string | null;
+  weather: string | null;
+  tags: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function parseMood(m: string | null): number | null {
+  if (!m) return null;
+  const val = parseInt(m, 10);
+  if (!isNaN(val)) return val;
+  const moodMap: Record<string, number> = {
+    '😭': 1, '😢': 1, '😡': 1,
+    '😰': 2, '😔': 2,
+    '😐': 3, '🙂': 4,
+    '😊': 5, '😀': 5, '❤️': 5
+  };
+  return moodMap[m.trim()] ?? null;
+}
+
+export async function syncExternalDiaries(
+  d1: D1Database,
+  diaryD1: D1Database,
+  env: Env,
+  userId: string
+): Promise<{ success: boolean; syncedCount: number }> {
+  const uid = assertUserId(userId);
+  const db = getDb(d1);
+
+  // 1. Fetch entries from external diary-db
+  const { results: rawEntries } = await diaryD1.prepare("SELECT * FROM entries").all<ExternalDiary>();
+  if (!rawEntries || rawEntries.length === 0) {
+    return { success: true, syncedCount: 0 };
+  }
+
+  let syncedCount = 0;
+  for (const row of rawEntries) {
+    const entryId = `diary-sync-${row.id}`;
+    const date = row.entry_date;
+    const content = row.raw_content || '';
+    const moodVal = parseMood(row.mood);
+    const weatherVal = row.weather || null;
+    const createdAt = row.created_at;
+    const updatedAt = row.updated_at;
+
+    // Check if entry already exists
+    const existing = await db
+      .select()
+      .from(schema.journalEntries)
+      .where(and(eq(schema.journalEntries.id, entryId), eq(schema.journalEntries.userId, uid)))
+      .get();
+
+    if (existing) {
+      // Update entry if changed
+      await db
+        .update(schema.journalEntries)
+        .set({
+          date,
+          contentMd: content,
+          mood: moodVal,
+          weather: weatherVal,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(schema.journalEntries.id, entryId));
+    } else {
+      // Insert new entry
+      await db
+        .insert(schema.journalEntries)
+        .values({
+          id: entryId,
+          userId: uid,
+          date,
+          contentMd: content,
+          mood: moodVal,
+          weather: weatherVal,
+          createdAt,
+          updatedAt,
+        });
+      syncedCount++;
+    }
+
+    // Process tags
+    if (row.tags) {
+      const tagList = row.tags.split(',').map((t) => t.trim()).filter(Boolean);
+      for (const t of tagList) {
+        // Find or create tag
+        let tagRow = await db
+          .select()
+          .from(schema.tags)
+          .where(and(eq(schema.tags.userId, uid), eq(schema.tags.name, t)))
+          .get();
+        let tagId: string;
+        if (tagRow) {
+          tagId = tagRow.id;
+        } else {
+          tagId = crypto.randomUUID();
+          await db.insert(schema.tags).values({ id: tagId, userId: uid, name: t, color: null });
+        }
+
+        // Associate tag
+        await db
+          .insert(schema.journalEntryTags)
+          .values({
+            userId: uid,
+            entryId,
+            tagId,
+          })
+          .onConflictDoNothing();
+      }
+    }
+
+    // Embed content for search
+    try {
+      await embeddings.syncJournalEntry(d1, env, uid, entryId);
+    } catch (e) {
+      console.warn(`[sync] failed to embed synced diary ${entryId}: ${String(e)}`);
+    }
+  }
+
+  return { success: true, syncedCount };
+}
+
+export async function runScheduledSync(env: Env): Promise<void> {
+  const d1 = env.DB;
+  const diaryD1 = env.DIARY_DB;
+  if (!d1 || !diaryD1) return;
+
+  const db = getDb(d1);
+  const usersList = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.isSystem, 0))
+    .all();
+
+  for (const user of usersList) {
+    if (user.id === 'anonymous') continue; // Skip dev dummy user
+    try {
+      await syncExternalDiaries(d1, diaryD1, env, user.id);
+    } catch (e) {
+      console.error(`[scheduled-sync] Failed to sync for user ${user.id}:`, e);
+    }
+  }
+}

@@ -31,6 +31,10 @@
     "enabled": true
   },
 
+  "triggers": {
+    "crons": ["0 1 * * *"]
+  },
+
   // ============================================================
   // dev 環境(本地 + wrangler dev)
   //   - ALLOW_DEV_AUTH=true 開啟 X-Dev-User 短路
@@ -44,6 +48,11 @@
           "database_name": "erp-db",
           "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
           "migrations_dir": "../../packages/db/migrations"
+        },
+        {
+          "binding": "DIARY_DB",
+          "database_name": "diary-db",
+          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
         }
       ],
       "r2_buckets": [
@@ -73,6 +82,11 @@
           "database_name": "erp-db",
           "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
           "migrations_dir": "../../packages/db/migrations"
+        },
+        {
+          "binding": "DIARY_DB",
+          "database_name": "diary-db",
+          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
         }
       ],
       "r2_buckets": [
@@ -100,6 +114,11 @@
           "database_name": "erp-db",
           "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
           "migrations_dir": "../../packages/db/migrations"
+        },
+        {
+          "binding": "DIARY_DB",
+          "database_name": "diary-db",
+          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
         }
       ],
       "r2_buckets": [
