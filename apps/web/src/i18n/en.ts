@@ -14,6 +14,10 @@ export const en: Record<DictKey, string> = {
   'nav.notes': 'Notes',
   'nav.files': 'Files',
   'nav.charts': 'Charts',
+  'nav.cultivation': 'Cultivation',
+  'nav.relationship': 'Bond',
+  'nav.partner': 'Zhuang',
+  'nav.decisions': 'Decisions',
   'nav.plans': 'Plans',
   'footer.tagline': 'Single-tenant system · Data lives in your Cloudflare D1',
 

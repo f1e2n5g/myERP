@@ -80,6 +80,7 @@ export default function Charts() {
   const [filter, setFilter] = useState<ChartType | 'all'>('all');
   const [editing, setEditing] = useState<Chart | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [view, setView] = useState<'list' | 'compare'>('list');
 
   const reload = () => {
     const url = filter === 'all' ? '/api/charts' : `/api/charts?type=${filter}`;
@@ -97,6 +98,13 @@ export default function Charts() {
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <button onClick={() => setView('list')} className={`px-3 py-1.5 text-sm rounded-md ${view === 'list' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>命盤列表</button>
+        <button onClick={() => setView('compare')} className={`px-3 py-1.5 text-sm rounded-md ${view === 'compare' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>雙人對照盤</button>
+      </div>
+
+      {view === 'compare' ? <Comparison /> : (
+      <>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold">命理</h2>
         <div className="flex gap-2">
@@ -179,6 +187,251 @@ export default function Charts() {
             </p>
           </article>
         ))}
+      </div>
+      </>
+      )}
+    </div>
+  );
+}
+
+// === 雙人對照盤(個人盤 + 壯壯盤)===
+
+interface BaziSynData {
+  relations: Array<{ type: '六合' | '三合' | '六沖' | '六害'; aBranch: string; bBranch: string; aPillar: string; bPillar: string; note: string }>;
+  complement: string[];
+  harmonyScore: number;
+}
+interface AstroSynData {
+  aspects: Array<{ aKey: string; aLabel: string; bKey: string; bLabel: string; aspect: string; orb: number; harmony: 'harmonious' | 'tense' | 'neutral' }>;
+  harmonyScore: number;
+}
+
+const PLANET_ZH: Record<string, string> = {
+  sun: '太陽', moon: '月亮', mercury: '水星', venus: '金星', mars: '火星',
+  jupiter: '木星', saturn: '土星', ascendant: '上升',
+};
+
+interface Person { name: string; bazi?: Chart; ziwei?: Chart; astrology?: Chart }
+
+function CompareRing({ score, label }: { score: number; label: string }) {
+  const size = 88, stroke = 8, r = (size - stroke) / 2, circ = 2 * Math.PI * r;
+  const color = score >= 70 ? '#3DBA8B' : score >= 50 ? '#D4AF37' : '#D95F66';
+  return (
+    <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#e5e7eb" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={circ * (1 - score / 100)} />
+      </svg>
+      <div className="absolute text-center">
+        <div className="font-mono font-bold text-slate-800 text-xl leading-none">{score}</div>
+        <div className="text-[9px] text-slate-400 mt-0.5">{label}</div>
+      </div>
+    </div>
+  );
+}
+
+function Comparison() {
+  const [all, setAll] = useState<Chart[]>([]);
+  const [aName, setAName] = useState('');
+  const [bName, setBName] = useState('');
+  const [bazi, setBazi] = useState<BaziSynData | null>(null);
+  const [astro, setAstro] = useState<AstroSynData | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ data: Chart[] }>('/api/charts').then((r) => setAll(r.data));
+  }, []);
+
+  // 依名稱分組成「人」
+  const persons = new Map<string, Person>();
+  for (const c of all) {
+    const p = persons.get(c.name) ?? { name: c.name };
+    if (c.type === 'bazi' && !p.bazi) p.bazi = c;
+    if (c.type === 'ziwei' && !p.ziwei) p.ziwei = c;
+    if (c.type === 'astrology' && !p.astrology) p.astrology = c;
+    persons.set(c.name, p);
+  }
+  const personList = Array.from(persons.values());
+  const A = persons.get(aName);
+  const B = persons.get(bName);
+
+  const compare = async () => {
+    if (!A || !B) return;
+    setBusy(true); setBazi(null); setAstro(null);
+    try {
+      const body: Record<string, string> = {};
+      if (A.bazi && B.bazi) { body.baziA = A.bazi.id; body.baziB = B.bazi.id; }
+      if (A.astrology && B.astrology) { body.astroA = A.astrology.id; body.astroB = B.astrology.id; }
+      const r = await api<{ data: { bazi?: BaziSynData; astro?: AstroSynData } }>('/api/charts/compare', { method: 'POST', body: JSON.stringify(body) });
+      setBazi(r.data.bazi ?? null);
+      setAstro(r.data.astro ?? null);
+    } catch (e) { alert(`對照失敗: ${String(e)}`); } finally { setBusy(false); }
+  };
+
+  const scores = [bazi?.harmonyScore, astro?.harmonyScore].filter((x): x is number => x != null);
+  const overall = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-lg p-4">
+        <p className="text-sm text-slate-500 mb-3">選擇兩個人對照（同名的多張盤會自動歸為同一人）。個人盤 + 壯壯盤。</p>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-sm">
+            <span className="block text-xs text-slate-500 mb-1">個人盤</span>
+            <select value={aName} onChange={(e) => setAName(e.target.value)} className="border border-slate-200 rounded px-2 py-1.5 text-sm min-w-[140px]">
+              <option value="">選擇…</option>
+              {personList.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+            </select>
+          </label>
+          <span className="text-slate-300 pb-2">×</span>
+          <label className="text-sm">
+            <span className="block text-xs text-slate-500 mb-1">壯壯盤</span>
+            <select value={bName} onChange={(e) => setBName(e.target.value)} className="border border-slate-200 rounded px-2 py-1.5 text-sm min-w-[140px]">
+              <option value="">選擇…</option>
+              {personList.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
+            </select>
+          </label>
+          <button onClick={compare} disabled={!A || !B || aName === bName || busy} className="px-4 py-1.5 bg-slate-900 text-white text-sm rounded-md disabled:opacity-40">{busy ? '對照中…' : '開始對照'}</button>
+        </div>
+        {A && B && (
+          <p className="text-xs text-slate-400 mt-2">
+            可用系統：八字 {A.bazi && B.bazi ? '✓' : '—'} · 紫微 {A.ziwei && B.ziwei ? '✓' : '—'} · 占星 {A.astrology && B.astrology ? '✓' : '—'}
+          </p>
+        )}
+      </div>
+
+      {(bazi || astro) && A && B && (
+        <div className="space-y-4">
+          {/* 綜合 */}
+          {overall != null && (
+            <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded-lg p-5 flex items-center gap-6">
+              <CompareRing score={overall} label="綜合" />
+              <div>
+                <h3 className="font-semibold text-lg">{A.name} <span className="text-slate-400">×</span> {B.name}</h3>
+                <p className="text-sm text-slate-500 mt-1">綜合和諧度 {overall} 分（八字 {bazi?.harmonyScore ?? '—'} · 占星 {astro?.harmonyScore ?? '—'}）</p>
+              </div>
+            </div>
+          )}
+
+          {/* 八字合盤 */}
+          {bazi && (
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="flex items-center gap-4 mb-3">
+                <CompareRing score={bazi.harmonyScore} label="八字" />
+                <div>
+                  <h4 className="font-semibold">八字合盤</h4>
+                  <p className="text-xs text-slate-500">地支六合/三合為吉、相沖/相害為摩擦;日支為夫妻宮加權</p>
+                </div>
+              </div>
+              {bazi.complement.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {bazi.complement.map((c, i) => <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">{c}</span>)}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {bazi.relations.length === 0 && <p className="text-sm text-slate-400">兩盤地支無明顯合沖關係</p>}
+                {bazi.relations.map((r, i) => {
+                  const tone = r.type === '六合' || r.type === '三合' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : r.type === '六沖' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200';
+                  return <span key={i} className={`text-xs px-2 py-1 rounded border ${tone}`} title={r.note}>{A.name}{r.aPillar}{r.aBranch} · {B.name}{r.bPillar}{r.bBranch} {r.type}</span>;
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 占星合盤 */}
+          {astro && (
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="flex items-center gap-4 mb-3">
+                <CompareRing score={astro.harmonyScore} label="占星" />
+                <div>
+                  <h4 className="font-semibold">占星合盤(synastry)</h4>
+                  <p className="text-xs text-slate-500">雙人星體交角;三分/六分相和諧、四分/對分相緊張</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {astro.aspects.length === 0 && <p className="text-sm text-slate-400">主要星體間無顯著相位</p>}
+                {astro.aspects.map((a, i) => {
+                  const tone = a.harmony === 'harmonious' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : a.harmony === 'tense' ? 'bg-red-50 text-red-600 border-red-200' : 'bg-slate-50 text-slate-600 border-slate-200';
+                  return <span key={i} className={`text-xs px-2 py-1 rounded border ${tone}`}>{A.name}{PLANET_ZH[a.aKey] ?? a.aLabel} {a.aspect} {B.name}{PLANET_ZH[a.bKey] ?? a.bLabel}</span>;
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 紫微 命宮對照 */}
+          {A.ziwei && B.ziwei && <ZiweiCompare a={A} b={B} />}
+
+          {/* 流年大限時間軸 */}
+          {A.bazi && B.bazi && <LuckTimeline a={A} b={B} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function mingStars(chart?: Chart): string[] {
+  if (!chart) return [];
+  const palaces = (chart.chartData as { palaces?: Array<{ isOriginalPalace: boolean; majorStars: Array<{ name: string }> }> }).palaces ?? [];
+  const ming = palaces.find((p) => p.isOriginalPalace);
+  return ming?.majorStars.map((s) => s.name) ?? [];
+}
+
+function ZiweiCompare({ a, b }: { a: Person; b: Person }) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-4">
+      <h4 className="font-semibold mb-3">紫微 · 命宮主星對照</h4>
+      <div className="grid grid-cols-2 gap-3 text-sm">
+        {[a, b].map((p) => {
+          const stars = mingStars(p.ziwei);
+          return (
+            <div key={p.name} className="border border-slate-200 rounded p-3">
+              <p className="text-xs text-slate-500 mb-1">{p.name} 命宮</p>
+              <p className="font-medium">{stars.length ? stars.join('、') : '空宮'}</p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface Decade { startYear: number; endYear: number; ganZhi: string; startAge: number; endAge: number }
+function LuckTimeline({ a, b }: { a: Person; b: Person }) {
+  const decA = ((a.bazi!.chartData as { luckCycle?: { decades?: Decade[] } }).luckCycle?.decades) ?? [];
+  const decB = ((b.bazi!.chartData as { luckCycle?: { decades?: Decade[] } }).luckCycle?.decades) ?? [];
+  if (!decA.length || !decB.length) return null;
+  const minY = Math.min(decA[0]!.startYear, decB[0]!.startYear);
+  const maxY = Math.max(decA[decA.length - 1]!.endYear, decB[decB.length - 1]!.endYear);
+  const span = Math.max(1, maxY - minY);
+  const nowY = new Date().getFullYear();
+  const row = (dec: Decade[], name: string, color: string) => (
+    <div className="mb-3">
+      <p className="text-xs text-slate-500 mb-1">{name}</p>
+      <div className="relative h-8 bg-slate-50 rounded">
+        {dec.map((d) => {
+          const left = ((d.startYear - minY) / span) * 100;
+          const width = ((d.endYear - d.startYear) / span) * 100;
+          return (
+            <div key={d.startYear} className="absolute top-0 h-8 flex items-center justify-center text-[10px] font-mono border-r border-white/60 overflow-hidden" style={{ left: `${left}%`, width: `${width}%`, background: color }} title={`${d.startYear}-${d.endYear} ${d.ganZhi}`}>
+              {d.ganZhi}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const nowLeft = ((nowY - minY) / span) * 100;
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-4">
+      <h4 className="font-semibold mb-3">流年大限時間軸（{minY}–{maxY}）</h4>
+      <div className="relative">
+        {row(decA, a.name, 'rgba(212,175,55,0.25)')}
+        {row(decB, b.name, 'rgba(217,95,102,0.22)')}
+        {nowLeft >= 0 && nowLeft <= 100 && (
+          <div className="absolute top-0 bottom-0 w-px bg-slate-800" style={{ left: `${nowLeft}%` }} title={`今年 ${nowY}`}>
+            <span className="absolute -top-1 -left-3 text-[9px] text-slate-500">今</span>
+          </div>
+        )}
       </div>
     </div>
   );

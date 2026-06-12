@@ -3,6 +3,7 @@
 import app from './routes.js';
 import type { Env } from './types.js';
 import { runScheduledSync } from './sync.js';
+import { runRepush } from './cron/repush.js';
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -15,5 +16,6 @@ export default {
 
   async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(runScheduledSync(env, ctx));
+    ctx.waitUntil(runRepush(env));
   },
 };

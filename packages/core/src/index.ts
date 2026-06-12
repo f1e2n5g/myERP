@@ -11,3 +11,5 @@ export * from './ziwei.js';
 export * from './astrology.js';
 export * from './embeddings.js';
 export * from './mysticalTrends.js';
+export * from './hexagram.js';
+export * from './synastry.js';

@@ -32,7 +32,7 @@
   },
 
   "triggers": {
-    "crons": ["0 1 * * *"]
+    "crons": ["0 1 * * *", "*/5 * * * *"]
   },
 
   // ============================================================
@@ -56,7 +56,9 @@
         }
       ],
       "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" }
+        { "binding": "STORAGE", "bucket_name": "erp-files" },
+        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
+        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
       ],
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
@@ -96,7 +98,9 @@
         }
       ],
       "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" }
+        { "binding": "STORAGE", "bucket_name": "erp-files" },
+        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
+        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
       ],
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
@@ -134,7 +138,9 @@
         }
       ],
       "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" }
+        { "binding": "STORAGE", "bucket_name": "erp-files" },
+        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
+        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
       ],
       "kv_namespaces": [
         { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }

@@ -10,8 +10,14 @@ const CATEGORIES: { value: AssetCategory; label: string }[] = [
   { value: 'valuable', label: '貴重物品' },
   { value: 'account', label: '帳戶' },
   { value: 'investment', label: '投資' },
+  { value: 'stock_tw', label: '台股' },
+  { value: 'etf', label: 'ETF' },
+  { value: 'crypto', label: '加密貨幣' },
+  { value: 'insurance', label: '儲蓄險/定存' },
+  { value: 'fixed_expense', label: '固定開銷' },
   { value: 'other', label: '其他' },
 ];
+
 
 const emptyDraft = (): Asset => ({
   id: '',

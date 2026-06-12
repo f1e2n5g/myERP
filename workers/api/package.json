@@ -5,8 +5,8 @@
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
-    "dev": "cd ../.. && wrangler dev -c ./wrangler.jsonc",
-    "deploy": "wrangler deploy -c ../../wrangler.jsonc",
+    "dev": "wrangler dev -c ./wrangler.jsonc",
+    "deploy": "wrangler deploy -c ./wrangler.jsonc --env production",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

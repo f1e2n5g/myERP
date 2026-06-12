@@ -3,15 +3,14 @@ import { eq, and } from 'drizzle-orm';
 import * as embeddings from './embeddings.js';
 import type { Env } from './types.js';
 
-interface ExternalDiary {
+interface MirrorDiary {
   id: number;
   entry_date: string;
   raw_content: string | null;
   mood: string | null;
-  weather: string | null;
   tags: string | null;
   created_at: string;
-  updated_at: string;
+  source_updated_at: string;
 }
 
 function parseMood(m: string | null): number | null {
@@ -37,8 +36,8 @@ export async function syncExternalDiaries(
   const uid = assertUserId(userId);
   const db = getDb(d1);
 
-  // 1. Fetch entries from external diary-db
-  const { results: rawEntries } = await diaryD1.prepare("SELECT * FROM entries").all<ExternalDiary>();
+  // 1. Fetch entries from local mirror table (diary_entries_mirror)
+  const { results: rawEntries } = await d1.prepare("SELECT * FROM diary_entries_mirror").all<MirrorDiary>();
   if (!rawEntries || rawEntries.length === 0) {
     return { success: true, syncedCount: 0 };
   }
@@ -49,9 +48,9 @@ export async function syncExternalDiaries(
     const date = row.entry_date;
     const content = row.raw_content || '';
     const moodVal = parseMood(row.mood);
-    const weatherVal = row.weather || null;
+    const weatherVal = null; // mirror table doesn't have weather
     const createdAt = row.created_at;
-    const updatedAt = row.updated_at;
+    const updatedAt = row.source_updated_at;
 
     // Check if entry already exists
     const existing = await db

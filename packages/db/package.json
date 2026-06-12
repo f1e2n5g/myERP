@@ -11,9 +11,9 @@
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "migrate:local": "wrangler d1 migrations apply erp-db --local -c ../../wrangler.jsonc",
-    "migrate:remote": "wrangler d1 migrations apply erp-db --remote -c ../../wrangler.jsonc",
-    "seed:local": "wrangler d1 execute erp-db --local -c ../../wrangler.jsonc --file=./seed.sql",
+    "migrate:local": "wrangler d1 migrations apply erp-db --local -c ../../workers/api/wrangler.jsonc --env dev",
+    "migrate:remote": "wrangler d1 migrations apply erp-db --remote -c ../../workers/api/wrangler.jsonc --env production",
+    "seed:local": "wrangler d1 execute erp-db --local -c ../../workers/api/wrangler.jsonc --env dev --file=./seed.sql",
     "studio": "drizzle-kit studio"
   },
   "dependencies": {

@@ -177,6 +177,9 @@ export const authMiddleware: MiddlewareHandler<{
   // OPTIONS 預檢直接放行(由 cors middleware 處理)
   if (c.req.method === 'OPTIONS') return next();
 
+  // Diary sync routes bypass Access JWT (internal service)
+  if (c.req.path.startsWith('/api/diary/')) return next();
+
   // 1) Dev 雙閘:在 dev + ALLOW_DEV_AUTH=true 時,X-Dev-User 短路
   const devSub = getDevUserSub(c);
   if (devSub) {

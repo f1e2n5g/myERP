@@ -13,6 +13,10 @@ import Notes from './pages/Notes';
 import Files from './pages/Files';
 import Charts from './pages/Charts';
 import Plans from './pages/Plans';
+import Cultivation from './pages/Cultivation';
+import Relationship from './pages/Relationship';
+import Partner from './pages/Partner';
+import Decisions from './pages/Decisions';
 import './index.css';
 import { I18nProvider } from './i18n';
 
@@ -34,6 +38,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="notes" element={<Notes />} />
           <Route path="files" element={<Files />} />
         <Route path="charts" element={<Charts />} />
+        <Route path="cultivation" element={<Cultivation />} />
+        <Route path="relationship" element={<Relationship />} />
+        <Route path="partner" element={<Partner />} />
+        <Route path="decisions" element={<Decisions />} />
         <Route path="plans" element={<Plans />} />
         </Route>
       </Routes>

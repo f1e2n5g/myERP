@@ -552,3 +552,201 @@ export const b2bUsageCounters = sqliteTable(
     uniq: index('b2b_usage_counters_key_metric_period_uniq').on(t.keyId, t.metric, t.period),
   }),
 );
+
+// === 0010 戰情指揮中心(Command Center)===
+
+export const milestones = sqliteTable(
+  'milestones',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    date: text('date').notNull(),
+    category: text('category').notNull().default('other'),
+    icon: text('icon'),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('milestones_user_idx').on(t.userId),
+    userDateIdx: index('milestones_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+export const tasks = sqliteTable(
+  'tasks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    date: text('date').notNull(),
+    done: integer('done', { mode: 'boolean' }).notNull().default(false),
+    priority: integer('priority').notNull().default(0),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userDateIdx: index('tasks_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+export const dailyLogs = sqliteTable(
+  'daily_logs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    date: text('date').notNull(),
+    waterMl: integer('water_ml').notNull().default(0),
+    workoutDone: integer('workout_done', { mode: 'boolean' }).notNull().default(false),
+    workoutPart: text('workout_part'),
+    weightKg: real('weight_kg'),
+    bodyFatPct: real('body_fat_pct'),
+    energy: integer('energy'),
+    mood: integer('mood'),
+    supplementsJson: text('supplements_json').notNull().default('[]'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userDateUniq: index('daily_logs_user_date_uniq').on(t.userId, t.date),
+  }),
+);
+
+export const streaks = sqliteTable(
+  'streaks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    key: text('key').notNull(),
+    label: text('label').notNull(),
+    startDate: text('start_date').notNull(),
+    bestDays: integer('best_days').notNull().default(0),
+    lastResetDate: text('last_reset_date'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('streaks_user_idx').on(t.userId),
+  }),
+);
+
+export const reminders = sqliteTable(
+  'reminders',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    type: text('type').notNull().default('other'),
+    cadence: text('cadence').notNull().default('once'),
+    dueDate: text('due_date'),
+    targetPerson: text('target_person').notNull().default('self'),
+    lastDoneDate: text('last_done_date'),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userActiveIdx: index('reminders_user_active_idx').on(t.userId, t.active),
+  }),
+);
+
+export const fixedExpenses = sqliteTable(
+  'fixed_expenses',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    amount: real('amount').notNull(),
+    currency: text('currency').notNull().default('TWD'),
+    cadence: text('cadence').notNull().default('monthly'),
+    category: text('category').notNull().default('other'),
+    dueDay: integer('due_day'),
+    nextDueDate: text('next_due_date'),
+    targetPerson: text('target_person').notNull().default('self'),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userActiveIdx: index('fixed_expenses_user_active_idx').on(t.userId, t.active),
+  }),
+);
+
+export const decisions = sqliteTable(
+  'decisions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    date: text('date').notNull(),
+    rationalMd: text('rational_md').notNull().default(''),
+    mysticalMd: text('mystical_md').notNull().default(''),
+    choice: text('choice').notNull().default(''),
+    expectedOutcome: text('expected_outcome').notNull().default(''),
+    status: text('status').notNull().default('pending'),
+    actualOutcome: text('actual_outcome'),
+    accuracyScore: integer('accuracy_score'),
+    aiReviewMd: text('ai_review_md'),
+    reviewedAt: text('reviewed_at'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userDateIdx: index('decisions_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+export const sprintGoals = sqliteTable(
+  'sprint_goals',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    category: text('category').notNull().default('other'),
+    targetDate: text('target_date'),
+    progress: integer('progress').notNull().default(0),
+    status: text('status').notNull().default('active'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('sprint_goals_user_idx').on(t.userId),
+  }),
+);
+
+export const partnerLedger = sqliteTable(
+  'partner_ledger',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    date: text('date').notNull(),
+    direction: text('direction').notNull(),
+    amount: real('amount').notNull(),
+    currency: text('currency').notNull().default('TWD'),
+    category: text('category').notNull().default('other'),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userDateIdx: index('partner_ledger_user_date_idx').on(t.userId, t.date),
+  }),
+);
+
+export const careMessages = sqliteTable(
+  'care_messages',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    content: text('content').notNull(),
+    category: text('category').notNull().default('general'),
+    usedCount: integer('used_count').notNull().default(0),
+    lastUsedAt: text('last_used_at'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('care_messages_user_idx').on(t.userId),
+  }),
+);

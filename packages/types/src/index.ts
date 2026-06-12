@@ -11,6 +11,11 @@ export type AssetCategory =
   | 'valuable'
   | 'account'
   | 'investment'
+  | 'stock_tw'
+  | 'etf'
+  | 'crypto'
+  | 'insurance'
+  | 'fixed_expense'
   | 'other';
 
 export type TransactionDirection = 'income' | 'expense' | 'transfer';
@@ -311,4 +316,179 @@ export interface PendingConfirmation {
   args: Record<string, unknown>;
   preview: string; // human-readable preview
   severity: 'normal' | 'high'; // normal = yellow, high = red
+}
+
+// === 0010 戰情指揮中心(Command Center)===
+
+export type MilestoneCategory =
+  | 'reunion'
+  | 'training'
+  | 'finance'
+  | 'relationship'
+  | 'cooldown'
+  | 'anniversary'
+  | 'other';
+
+export interface Milestone {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  category: MilestoneCategory;
+  icon: string | null;
+  pinned: boolean;
+  note: string | null;
+  createdAt: string;
+  daysLeft?: number; // 由 API 計算
+}
+
+export interface TodoTask {
+  id: string;
+  title: string;
+  date: string;
+  done: boolean;
+  priority: number;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SupplementItem {
+  name: string;
+  done: boolean;
+}
+
+export interface DailyLog {
+  id: string;
+  date: string;
+  waterMl: number;
+  workoutDone: boolean;
+  workoutPart: string | null;
+  weightKg: number | null;
+  bodyFatPct: number | null;
+  energy: number | null;
+  mood: number | null;
+  supplements: SupplementItem[];
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StreakKey = 'nofap' | 'checkin' | 'cold_shower' | 'custom';
+
+export interface Streak {
+  id: string;
+  key: StreakKey;
+  label: string;
+  startDate: string;
+  bestDays: number;
+  lastResetDate: string | null;
+  note: string | null;
+  createdAt: string;
+  currentDays?: number; // 由 API 計算
+}
+
+export type ReminderType = 'supplement' | 'premium' | 'bill' | 'care' | 'important_date' | 'other';
+export type ReminderCadence = 'daily' | 'weekly' | 'monthly' | 'once';
+export type TargetPerson = 'self' | 'zhuang';
+
+export interface Reminder {
+  id: string;
+  title: string;
+  type: ReminderType;
+  cadence: ReminderCadence;
+  dueDate: string | null;
+  targetPerson: TargetPerson;
+  lastDoneDate: string | null;
+  active: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export type FixedExpenseCadence = 'monthly' | 'quarterly' | 'yearly' | 'once';
+export type FixedExpenseCategory =
+  | 'insurance'
+  | 'rent'
+  | 'subscription'
+  | 'remittance'
+  | 'utility'
+  | 'other';
+
+export interface FixedExpense {
+  id: string;
+  name: string;
+  amount: number;
+  currency: Currency;
+  cadence: FixedExpenseCadence;
+  category: FixedExpenseCategory;
+  dueDay: number | null;
+  nextDueDate: string | null;
+  targetPerson: TargetPerson;
+  active: boolean;
+  note: string | null;
+  createdAt: string;
+}
+
+export type DecisionStatus = 'pending' | 'verified';
+
+export interface Decision {
+  id: string;
+  title: string;
+  date: string;
+  rationalMd: string;
+  mysticalMd: string;
+  choice: string;
+  expectedOutcome: string;
+  status: DecisionStatus;
+  actualOutcome: string | null;
+  accuracyScore: number | null;
+  aiReviewMd: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SprintCategory = 'cert' | 'github' | 'python' | 'fitness' | 'other';
+export type SprintStatus = 'active' | 'done' | 'paused';
+
+export interface SprintGoal {
+  id: string;
+  title: string;
+  category: SprintCategory;
+  targetDate: string | null;
+  progress: number;
+  status: SprintStatus;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PartnerEntry {
+  id: string;
+  date: string;
+  direction: 'income' | 'expense';
+  amount: number;
+  currency: Currency;
+  category: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CareMessage {
+  id: string;
+  content: string;
+  category: string;
+  usedCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+// 每日卦象(③ 玄學)
+export interface DailyHexagram {
+  date: string;
+  number: number; // 1-64
+  name: string; // 卦名,如「乾為天」
+  symbol: string; // ䷀ 卦符
+  upper: string; // 上卦,如「乾」
+  lower: string; // 下卦
+  judgement: string; // 卦辭一句
+  advice: string; // 今日行動建議
 }

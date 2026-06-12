@@ -13,6 +13,10 @@ export const zhTW = {
   'nav.notes': '筆記',
   'nav.files': '檔案',
   'nav.charts': '命理',
+  'nav.cultivation': '修煉',
+  'nav.relationship': '關係',
+  'nav.partner': '壯壯',
+  'nav.decisions': '決策',
   'nav.plans': '方案',
   'footer.tagline': '單人系統 · 資料僅存於你的 Cloudflare D1',
 

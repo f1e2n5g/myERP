@@ -13,6 +13,16 @@ import {
   parseCreateFileUpload,
   parseCreateChart, parseUpdateChart, parseCreateReading,
   parseChatRequest, parseRiskRunRequest,
+  parseCreateMilestone, parseUpdateMilestone,
+  parseCreateTask, parseUpdateTask,
+  parseUpsertDailyLog,
+  parseCreateStreak,
+  parseCreateReminder, parseUpdateReminder,
+  parseCreateFixedExpense, parseUpdateFixedExpense,
+  parseCreateDecision, parseUpdateDecision,
+  parseCreateSprintGoal, parseUpdateSprintGoal,
+  parseCreatePartnerEntry,
+  parseCreateCareMessage,
 } from '@erp/types';
 import * as repo from './repo.js';
 import * as positions from './positions.js';
@@ -38,6 +48,11 @@ import { evaluatePosition, deriveIV, YahooFinanceProvider, lookupContract, type 
 import type { OptionLeg } from '@erp/types';
 import { eq } from 'drizzle-orm';
 import type { B2BScope } from '@erp/db';
+import diaryRoutes from './diary/routes.js';
+import * as cc from './commandCenter.js';
+import { fetchGithubHeatmap } from './githubHeatmap.js';
+import { reviewDecision } from './decisionReview.js';
+import { getDailyHexagram, getTodayDailyPillar, baziSynastry, astrologySynastry } from '@erp/core';
 
 const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 
@@ -413,6 +428,81 @@ app.get('/api/dashboard', async (c) => {
   });
 });
 
+// === 戰情總覽:指揮中心聚合(里程碑倒數/任務/紀律/水量/運勢/到期提醒/期權浮損)===
+app.get('/api/dashboard/command', async (c) => {
+  const userId = c.get('user').sub;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [pinned, todayTasks, streaks, todayLog, reminders, fixedExpenses, openPositions] =
+    await Promise.all([
+      cc.listMilestones(c.env.DB, userId, { pinnedOnly: true }),
+      cc.listTasks(c.env.DB, userId, { date: today }),
+      cc.listStreaks(c.env.DB, userId),
+      cc.getDailyLog(c.env.DB, userId, today),
+      cc.listReminders(c.env.DB, userId, { activeOnly: true }),
+      cc.listFixedExpenses(c.env.DB, userId, {}),
+      positions.listPositions(c.env.DB, userId, { status: 'open' }),
+    ]);
+
+  // 期權浮動損益:取每個未平倉部位「最近一次 risk snapshot」的 netPnl 加總
+  let optionsPnl: number | null = null;
+  let pnlSource = 'none';
+  try {
+    const { and, eq, desc } = await import('drizzle-orm');
+    const db = getDb(c.env.DB);
+    const snaps = await db
+      .select({ positionId: schema.riskSnapshots.positionId, netPnl: schema.riskSnapshots.netPnl, ts: schema.riskSnapshots.ts })
+      .from(schema.riskSnapshots)
+      .where(eq(schema.riskSnapshots.userId, userId))
+      .orderBy(desc(schema.riskSnapshots.ts))
+      .all();
+    const openIds = new Set(openPositions.map((p) => p.id));
+    const latestByPos = new Map<string, number>();
+    for (const s of snaps) {
+      if (openIds.has(s.positionId) && !latestByPos.has(s.positionId)) latestByPos.set(s.positionId, s.netPnl);
+    }
+    if (latestByPos.size > 0) {
+      optionsPnl = Array.from(latestByPos.values()).reduce((a, b) => a + b, 0);
+      pnlSource = 'snapshot';
+    }
+  } catch (e) {
+    console.warn(`[dashboard/command] options pnl failed: ${String(e)}`);
+  }
+
+  // 到期提醒(未來 14 天內):reminders(once/monthly 有 dueDate)+ fixed_expenses(nextDueDate)
+  const horizon = 14;
+  const daysTo = (d: string) => Math.round((new Date(d + 'T00:00:00Z').getTime() - new Date(today + 'T00:00:00Z').getTime()) / 86400000);
+  const dueSoon: Array<{ kind: string; title: string; date: string; daysLeft: number; person: string }> = [];
+  for (const r of reminders) {
+    if (r.dueDate) {
+      const dl = daysTo(r.dueDate);
+      if (dl >= 0 && dl <= horizon) dueSoon.push({ kind: r.type, title: r.title, date: r.dueDate, daysLeft: dl, person: r.targetPerson });
+    }
+  }
+  for (const f of fixedExpenses) {
+    if (f.active && f.nextDueDate) {
+      const dl = daysTo(f.nextDueDate);
+      if (dl >= 0 && dl <= horizon) dueSoon.push({ kind: f.category, title: `${f.name}（${f.amount} ${f.currency}）`, date: f.nextDueDate, daysLeft: dl, person: f.targetPerson });
+    }
+  }
+  dueSoon.sort((a, b) => a.daysLeft - b.daysLeft);
+
+  const hexagram = getDailyHexagram(new Date());
+
+  return c.json({
+    data: {
+      pinnedMilestones: pinned,
+      todayTasks,
+      streaks,
+      water: { ml: todayLog?.waterMl ?? 0, goalMl: 3000 },
+      hexagram,
+      dueSoon,
+      optionsPnl,
+      pnlSource,
+    },
+  });
+});
+
 // === Phase 2: Positions ===
 app.get('/api/positions', async (c) => {
   const userId = c.get('user').sub;
@@ -735,6 +825,51 @@ app.delete('/api/charts/readings/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+// 雙人合盤對照(個人盤 + 壯壯盤):八字合盤 + 占星合盤
+app.post('/api/charts/compare', async (c) => {
+  const userId = c.get('user').sub;
+  const body = (await c.req.json()) as { baziA?: string; baziB?: string; astroA?: string; astroB?: string };
+  const result: Record<string, unknown> = {};
+
+  if (body.baziA && body.baziB) {
+    const [ca, cb] = await Promise.all([
+      charts.getChart(c.env.DB, userId, body.baziA),
+      charts.getChart(c.env.DB, userId, body.baziB),
+    ]);
+    if (ca?.type === 'bazi' && cb?.type === 'bazi') {
+      const ex = (cd: Record<string, unknown>) => {
+        const p = cd.pillars as Record<string, { branch: string }>;
+        return {
+          yearBranch: p.year?.branch ?? '', monthBranch: p.month?.branch ?? '',
+          dayBranch: p.day?.branch ?? '', hourBranch: p.hour?.branch ?? '',
+          wuXing: (cd.wuXing as Record<string, number>) ?? {},
+          wuXingMissing: (cd.wuXingMissing as string[]) ?? [],
+        };
+      };
+      result.bazi = baziSynastry(ex(ca.chartData), ex(cb.chartData));
+    }
+  }
+
+  if (body.astroA && body.astroB) {
+    const [ca, cb] = await Promise.all([
+      charts.getChart(c.env.DB, userId, body.astroA),
+      charts.getChart(c.env.DB, userId, body.astroB),
+    ]);
+    if (ca?.type === 'astrology' && cb?.type === 'astrology') {
+      const ex = (cd: Record<string, unknown>) => {
+        const planets = ((cd.planets as Array<{ key: string; label: string; eclipticDegree?: number }>) ?? [])
+          .map((p) => ({ key: p.key, label: p.label, eclipticDegree: p.eclipticDegree ?? NaN }));
+        const asc = cd.ascendant as { eclipticDegree?: number } | undefined;
+        if (asc?.eclipticDegree != null) planets.push({ key: 'ascendant', label: '上升', eclipticDegree: asc.eclipticDegree });
+        return planets;
+      };
+      result.astro = astrologySynastry(ex(ca.chartData), ex(cb.chartData));
+    }
+  }
+
+  return c.json({ data: result });
+});
+
 // === Phase 5: AI 助理 ===
 app.get('/api/chat/conversations', async (c) => {
   const userId = c.get('user').sub;
@@ -772,11 +907,267 @@ app.post('/api/chat/confirm', async (c) => {
   return c.json({ ok: true, data: result });
 });
 
+// ============================================================
+// 0010 戰情指揮中心:里程碑 / 任務 / 每日追蹤 / 紀律 / 提醒 /
+//        固定支出 / 決策 / 百日衝刺 / 壯壯現金流 / 關心訊息 / 每日卦象
+// ============================================================
+
+// ── 里程碑 / 倒數 ──
+app.get('/api/milestones', async (c) => {
+  const userId = c.get('user').sub;
+  const pinnedOnly = c.req.query('pinned') === 'true';
+  return c.json({ data: await cc.listMilestones(c.env.DB, userId, { pinnedOnly }) });
+});
+app.post('/api/milestones', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateMilestone, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createMilestone(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/milestones/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateMilestone, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const ok = await cc.updateMilestone(c.env.DB, userId, c.req.param('id'), parsed);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/milestones/:id', async (c) => {
+  await cc.deleteMilestone(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 今日任務 ──
+app.get('/api/tasks', async (c) => {
+  const userId = c.get('user').sub;
+  return c.json({ data: await cc.listTasks(c.env.DB, userId, { date: c.req.query('date') }) });
+});
+app.post('/api/tasks', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateTask, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createTask(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/tasks/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateTask, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const ok = await cc.updateTask(c.env.DB, userId, c.req.param('id'), parsed);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/tasks/:id', async (c) => {
+  await cc.deleteTask(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 每日追蹤(水量/健身/體重/補劑)──
+app.get('/api/daily-logs', async (c) => {
+  const userId = c.get('user').sub;
+  const date = c.req.query('date');
+  if (date) {
+    const log = await cc.getDailyLog(c.env.DB, userId, date);
+    return c.json({ data: log });
+  }
+  return c.json({ data: await cc.listDailyLogs(c.env.DB, userId, { from: c.req.query('from'), to: c.req.query('to') }) });
+});
+app.put('/api/daily-logs', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpsertDailyLog, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.upsertDailyLog(c.env.DB, userId, parsed) });
+});
+
+// ── 紀律計數器 ──
+app.get('/api/streaks', async (c) => {
+  return c.json({ data: await cc.listStreaks(c.env.DB, c.get('user').sub) });
+});
+app.post('/api/streaks', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateStreak, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createStreak(c.env.DB, userId, parsed) }, 201);
+});
+app.post('/api/streaks/:id/reset', async (c) => {
+  const r = await cc.resetStreak(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return r ? c.json({ data: r }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/streaks/:id', async (c) => {
+  await cc.deleteStreak(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 提醒(補劑/保費/帳單/關心)──
+app.get('/api/reminders', async (c) => {
+  const userId = c.get('user').sub;
+  return c.json({ data: await cc.listReminders(c.env.DB, userId, { targetPerson: c.req.query('person'), activeOnly: c.req.query('active') === 'true' }) });
+});
+app.post('/api/reminders', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateReminder, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createReminder(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/reminders/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateReminder, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const ok = await cc.updateReminder(c.env.DB, userId, c.req.param('id'), parsed);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/reminders/:id', async (c) => {
+  await cc.deleteReminder(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 固定支出 ──
+app.get('/api/fixed-expenses', async (c) => {
+  const userId = c.get('user').sub;
+  return c.json({ data: await cc.listFixedExpenses(c.env.DB, userId, { targetPerson: c.req.query('person') }) });
+});
+app.post('/api/fixed-expenses', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateFixedExpense, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createFixedExpense(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/fixed-expenses/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateFixedExpense, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const ok = await cc.updateFixedExpense(c.env.DB, userId, c.req.param('id'), parsed);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/fixed-expenses/:id', async (c) => {
+  await cc.deleteFixedExpense(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 決策日誌 + AI 評分 ──
+app.get('/api/decisions', async (c) => {
+  return c.json({ data: await cc.listDecisions(c.env.DB, c.get('user').sub) });
+});
+app.post('/api/decisions', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateDecision, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createDecision(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/decisions/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateDecision, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const d = await cc.updateDecision(c.env.DB, userId, c.req.param('id'), parsed);
+  return d ? c.json({ data: d }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/decisions/:id', async (c) => {
+  await cc.deleteDecision(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+// 事後驗證:呼叫 AI 評分並寫回 decision
+app.post('/api/decisions/:id/review', async (c) => {
+  const userId = c.get('user').sub;
+  const id = c.req.param('id');
+  const decision = await cc.getDecision(c.env.DB, userId, id);
+  if (!decision) return c.json({ error: 'not found' }, 404);
+  if (!decision.actualOutcome) return c.json({ error: 'actualOutcome 尚未填寫,無法評分' }, 400);
+  try {
+    await incrementUsage(c.env.DB, userId, 'ai_call', 1);
+  } catch { /* 不阻斷評分 */ }
+  const review = await reviewDecision(c.env, decision);
+  const updated = await cc.updateDecision(c.env.DB, userId, id, {
+    status: 'verified',
+    accuracyScore: review.score,
+    aiReviewMd: review.reviewMd,
+    reviewedAt: new Date().toISOString(),
+  });
+  return c.json({ data: updated, meta: { model: review.model } });
+});
+
+// ── 百日衝刺 + GitHub 熱力圖 ──
+app.get('/api/sprint-goals', async (c) => {
+  return c.json({ data: await cc.listSprintGoals(c.env.DB, c.get('user').sub) });
+});
+app.post('/api/sprint-goals', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateSprintGoal, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createSprintGoal(c.env.DB, userId, parsed) }, 201);
+});
+app.patch('/api/sprint-goals/:id', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseUpdateSprintGoal, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  const ok = await cc.updateSprintGoal(c.env.DB, userId, c.req.param('id'), parsed);
+  return ok ? c.json({ ok: true }) : c.json({ error: 'not found' }, 404);
+});
+app.delete('/api/sprint-goals/:id', async (c) => {
+  await cc.deleteSprintGoal(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+app.get('/api/github/heatmap', async (c) => {
+  const username = c.req.query('username');
+  if (!username) return c.json({ error: 'username required' }, 400);
+  try {
+    return c.json({ data: await fetchGithubHeatmap(c.env, username) });
+  } catch (e) {
+    return c.json({ error: 'github_fetch_failed', reason: String(e) }, 502);
+  }
+});
+
+// ── 壯壯現金流 ──
+app.get('/api/partner/ledger', async (c) => {
+  return c.json({ data: await cc.listPartnerEntries(c.env.DB, c.get('user').sub) });
+});
+app.post('/api/partner/ledger', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreatePartnerEntry, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createPartnerEntry(c.env.DB, userId, parsed) }, 201);
+});
+app.delete('/api/partner/ledger/:id', async (c) => {
+  await cc.deletePartnerEntry(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 關心訊息草稿庫 ──
+app.get('/api/care-messages', async (c) => {
+  return c.json({ data: await cc.listCareMessages(c.env.DB, c.get('user').sub) });
+});
+app.post('/api/care-messages', async (c) => {
+  const userId = c.get('user').sub;
+  const parsed = parseOr400(parseCreateCareMessage, await c.req.json());
+  if (parsed instanceof Response) return parsed;
+  return c.json({ data: await cc.createCareMessage(c.env.DB, userId, parsed) }, 201);
+});
+app.post('/api/care-messages/:id/used', async (c) => {
+  await cc.markCareMessageUsed(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+app.delete('/api/care-messages/:id', async (c) => {
+  await cc.deleteCareMessage(c.env.DB, c.get('user').sub, c.req.param('id'));
+  return c.json({ ok: true });
+});
+
+// ── 每日卦象 + 八字流日(③ 玄學)──
+app.get('/api/hexagram/daily', (c) => {
+  const dateParam = c.req.query('date');
+  const date = dateParam ? new Date(dateParam + 'T12:00:00') : new Date();
+  const hexagram = getDailyHexagram(date);
+  let baziDay: { stem: string; branch: string } | null = null;
+  try {
+    baziDay = getTodayDailyPillar(date);
+  } catch (e) {
+    console.warn(`[hexagram] bazi pillar failed: ${String(e)}`);
+  }
+  return c.json({ data: { ...hexagram, baziDay } });
+});
+
 // 全域錯誤處理
 app.onError((err, c) => {
   const requestId = crypto.randomUUID();
-  console.error(`[api error] ${requestId} ${c.req.method} ${c.req.path}:`, err);
-  return c.json({ error: 'internal error', requestId }, 500);
+  const errDetail = err instanceof Error ? err.message : String(err);
+  const errStack = err instanceof Error ? err.stack : '';
+  console.error(`[api error] ${requestId} ${c.req.method} ${c.req.path}: ${errDetail}\n${errStack}`);
+  return c.json({ error: 'internal error', requestId, detail: errDetail }, 500);
 });
 
 // ============================================================
@@ -987,6 +1378,9 @@ async function dbB2bUsage(d1: D1Database, keyId: string, metric: string) {
     } as Record<string, unknown>)
     .where(eq(schema.b2bUsageCounters.id, id));
 }
+
+// === Phase: Diary ↔ ERP Sync ===
+app.route('/api/diary', diaryRoutes);
 
 app.route('/api/b2b', b2b);
 
