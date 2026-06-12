@@ -29,18 +29,21 @@ export interface OptionChain {
   contracts: OptionContract[];
 }
 
-const QUOTE_ENDPOINT = 'https://query1.finance.yahoo.com/v7/finance/quote';
+// v7 quote endpoint 已被 Yahoo 停掉免認證存取(回 401),改走 v8 chart endpoint:
+// GET /v8/finance/chart/<SYMBOL> 仍可匿名存取,price 在 result[0].meta.regularMarketPrice
+const CHART_ENDPOINT = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const OPTIONS_ENDPOINT = 'https://query1.finance.yahoo.com/v7/finance/options';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
-interface YahooQuoteResponse {
-  quoteResponse?: {
+interface YahooChartResponse {
+  chart?: {
     result?: Array<{
-      symbol: string;
-      regularMarketPrice?: number;
-      postMarketPrice?: number;
-      preMarketPrice?: number;
+      meta?: {
+        symbol?: string;
+        regularMarketPrice?: number;
+        chartPreviousClose?: number;
+      };
     }>;
     error?: unknown;
   };
@@ -78,20 +81,26 @@ interface YahooOptionsResponse {
 export class YahooFinanceProvider implements MarketDataProvider {
   name = 'yahoo';
 
-  async getQuote(symbol: string): Promise<Quote> {
-    const url = `${QUOTE_ENDPOINT}?symbols=${encodeURIComponent(symbol)}`;
+  // 從 v8 chart endpoint 取單一標的現價(匿名可存取)
+  private async fetchChartPrice(symbol: string): Promise<number> {
+    const url = `${CHART_ENDPOINT}/${encodeURIComponent(symbol)}?interval=1d&range=1d`;
     const res = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
     });
     if (!res.ok) {
       throw new Error(`Yahoo Finance HTTP ${res.status} for ${symbol}`);
     }
-    const json = (await res.json()) as YahooQuoteResponse;
-    const r = json.quoteResponse?.result?.[0];
-    const price = r?.regularMarketPrice ?? r?.postMarketPrice ?? r?.preMarketPrice;
+    const json = (await res.json()) as YahooChartResponse;
+    const meta = json.chart?.result?.[0]?.meta;
+    const price = meta?.regularMarketPrice ?? meta?.chartPreviousClose;
     if (price == null) {
       throw new Error(`Yahoo Finance: no price for ${symbol}`);
     }
+    return price;
+  }
+
+  async getQuote(symbol: string): Promise<Quote> {
+    const price = await this.fetchChartPrice(symbol);
     return {
       symbol,
       price,
@@ -100,29 +109,21 @@ export class YahooFinanceProvider implements MarketDataProvider {
     };
   }
 
+  // v8 chart 是 per-symbol,平行抓;單一標的失敗不影響其他(略過)
   async getQuotes(symbols: string[]): Promise<Quote[]> {
     if (symbols.length === 0) return [];
-    const url = `${QUOTE_ENDPOINT}?symbols=${symbols.map(encodeURIComponent).join(',')}`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    });
-    if (!res.ok) {
-      throw new Error(`Yahoo Finance HTTP ${res.status}`);
-    }
-    const json = (await res.json()) as YahooQuoteResponse;
-    const results = json.quoteResponse?.result ?? [];
-    return results
-      .map((r) => {
-        const price = r.regularMarketPrice ?? r.postMarketPrice ?? r.preMarketPrice;
-        if (price == null) return null;
-        return {
-          symbol: r.symbol,
-          price,
-          source: 'yahoo' as const,
-          ts: new Date().toISOString(),
-        };
-      })
-      .filter((q) => q !== null) as Quote[];
+    const settled = await Promise.all(
+      symbols.map(async (symbol): Promise<Quote | null> => {
+        try {
+          const price = await this.fetchChartPrice(symbol);
+          return { symbol, price, source: 'yahoo' as const, ts: new Date().toISOString() };
+        } catch (e) {
+          console.warn(`[yahoo] getQuote ${symbol} failed: ${String(e)}`);
+          return null;
+        }
+      }),
+    );
+    return settled.filter((q): q is Quote => q !== null);
   }
 
   // 取指定到期日的 option chain

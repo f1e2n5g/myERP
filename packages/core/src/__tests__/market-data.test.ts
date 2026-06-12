@@ -56,6 +56,45 @@ describe('deriveIV', () => {
   });
 });
 
+describe('YahooFinanceProvider.getQuotes (v8 chart)', () => {
+  let originalFetch: typeof fetch;
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const chartResp = (symbol: string, price: number) =>
+    new Response(
+      JSON.stringify({ chart: { result: [{ meta: { symbol, regularMarketPrice: price } }] } }),
+      { status: 200 },
+    );
+
+  it('用 chart meta.regularMarketPrice 解析現價', async () => {
+    globalThis.fetch = vi.fn(async (url: string) =>
+      chartResp(url.includes('NVDA') ? 'NVDA' : 'GOOG', url.includes('NVDA') ? 204.87 : 356.56),
+    ) as unknown as typeof fetch;
+
+    const p = new YahooFinanceProvider();
+    const quotes = await p.getQuotes(['NVDA', 'GOOG']);
+    expect(quotes).toHaveLength(2);
+    expect(quotes.find((q) => q.symbol === 'NVDA')?.price).toBe(204.87);
+    expect(quotes.find((q) => q.symbol === 'GOOG')?.price).toBe(356.56);
+  });
+
+  it('單一標的 HTTP 失敗時略過,不影響其他', async () => {
+    globalThis.fetch = vi.fn(async (url: string) =>
+      url.includes('NVDA') ? new Response('err', { status: 401 }) : chartResp('GOOG', 356.56),
+    ) as unknown as typeof fetch;
+
+    const p = new YahooFinanceProvider();
+    const quotes = await p.getQuotes(['NVDA', 'GOOG']);
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]?.symbol).toBe('GOOG');
+  });
+});
+
 describe('YahooFinanceProvider.getOptionChain', () => {
   let originalFetch: typeof fetch;
   beforeEach(() => {

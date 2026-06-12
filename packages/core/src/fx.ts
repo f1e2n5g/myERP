@@ -10,6 +10,7 @@ export type FxRateTable = Partial<Record<Currency, number>>;
 const FALLBACK_RATES: FxRateTable = {
   TWD: 1,
   USD: 32.0,
+  USDT: 32.0, // 穩定幣,1:1 對標 USD
   JPY: 0.21,
   EUR: 35.0,
   HKD: 4.1,
