@@ -14,6 +14,7 @@ const FALLBACK_RATES: FxRateTable = {
   EUR: 35.0,
   HKD: 4.1,
   GBP: 41.0,
+  CNY: 4.5,
 };
 
 export const FX_FALLBACK_RATES: Readonly<FxRateTable> = FALLBACK_RATES;

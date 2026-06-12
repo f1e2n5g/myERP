@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { getDevUser, setDevUser } from '../lib/api';
 import { useI18n, type Locale } from '../i18n';
 
+// 唯一持有真實日記資料的 dev user(由 api/src/sync.ts:runScheduledSync 的 DIARY_OWNER_USER_ID 對應)
+const DIARY_OWNER = 'f1e2n5g';
+
 export default function DevBanner() {
   const [user, setUser] = useState(getDevUser());
   const [editing, setEditing] = useState(false);
@@ -51,13 +54,13 @@ export default function DevBanner() {
           ) : (
             <div className="flex items-center gap-1.5">
               <code className="bg-amber-100/80 px-2 py-0.5 rounded-lg font-mono text-xs">{user}</code>
-              {user !== 'dev-user' && (
+              {user !== DIARY_OWNER && (
                 <button
-                  onClick={() => { setDevUser('dev-user'); setUser('dev-user'); }}
+                  onClick={() => { setDevUser(DIARY_OWNER); setUser(DIARY_OWNER); }}
                   className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-sm hover:bg-emerald-700 transition-colors"
-                  title="切換到 dev-user（匯入資料的帳號）"
+                  title="切換到 f1e2n5g(同步外部日記的 owner,才有資料)"
                 >
-                  ← dev-user
+                  ← {DIARY_OWNER}
                 </button>
               )}
               <button

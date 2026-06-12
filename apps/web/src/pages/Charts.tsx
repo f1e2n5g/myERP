@@ -201,6 +201,11 @@ interface BaziSynData {
   complement: string[];
   harmonyScore: number;
 }
+interface ZiweiSynData {
+  relations: Array<{ type: '同宮' | '三方' | '對宮'; aPalace: string; bPalace: string; aStars: string[]; bStars: string[]; note: string }>;
+  complement: string[];
+  harmonyScore: number;
+}
 interface AstroSynData {
   aspects: Array<{ aKey: string; aLabel: string; bKey: string; bLabel: string; aspect: string; orb: number; harmony: 'harmonious' | 'tense' | 'neutral' }>;
   harmonyScore: number;
@@ -235,6 +240,7 @@ function Comparison() {
   const [aName, setAName] = useState('');
   const [bName, setBName] = useState('');
   const [bazi, setBazi] = useState<BaziSynData | null>(null);
+  const [ziwei, setZiwei] = useState<ZiweiSynData | null>(null);
   const [astro, setAstro] = useState<AstroSynData | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -257,18 +263,20 @@ function Comparison() {
 
   const compare = async () => {
     if (!A || !B) return;
-    setBusy(true); setBazi(null); setAstro(null);
+    setBusy(true); setBazi(null); setZiwei(null); setAstro(null);
     try {
       const body: Record<string, string> = {};
       if (A.bazi && B.bazi) { body.baziA = A.bazi.id; body.baziB = B.bazi.id; }
+      if (A.ziwei && B.ziwei) { body.ziweiA = A.ziwei.id; body.ziweiB = B.ziwei.id; }
       if (A.astrology && B.astrology) { body.astroA = A.astrology.id; body.astroB = B.astrology.id; }
-      const r = await api<{ data: { bazi?: BaziSynData; astro?: AstroSynData } }>('/api/charts/compare', { method: 'POST', body: JSON.stringify(body) });
+      const r = await api<{ data: { bazi?: BaziSynData; ziwei?: ZiweiSynData; astro?: AstroSynData } }>('/api/charts/compare', { method: 'POST', body: JSON.stringify(body) });
       setBazi(r.data.bazi ?? null);
+      setZiwei(r.data.ziwei ?? null);
       setAstro(r.data.astro ?? null);
     } catch (e) { alert(`對照失敗: ${String(e)}`); } finally { setBusy(false); }
   };
 
-  const scores = [bazi?.harmonyScore, astro?.harmonyScore].filter((x): x is number => x != null);
+  const scores = [bazi?.harmonyScore, ziwei?.harmonyScore, astro?.harmonyScore].filter((x): x is number => x != null);
   const overall = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
 
   return (
@@ -300,7 +308,7 @@ function Comparison() {
         )}
       </div>
 
-      {(bazi || astro) && A && B && (
+      {(bazi || ziwei || astro) && A && B && (
         <div className="space-y-4">
           {/* 綜合 */}
           {overall != null && (
@@ -308,7 +316,7 @@ function Comparison() {
               <CompareRing score={overall} label="綜合" />
               <div>
                 <h3 className="font-semibold text-lg">{A.name} <span className="text-slate-400">×</span> {B.name}</h3>
-                <p className="text-sm text-slate-500 mt-1">綜合和諧度 {overall} 分（八字 {bazi?.harmonyScore ?? '—'} · 占星 {astro?.harmonyScore ?? '—'}）</p>
+                <p className="text-sm text-slate-500 mt-1">綜合和諧度 {overall} 分（八字 {bazi?.harmonyScore ?? '—'} · 紫微 {ziwei?.harmonyScore ?? '—'} · 占星 {astro?.harmonyScore ?? '—'}）</p>
               </div>
             </div>
           )}
@@ -338,6 +346,31 @@ function Comparison() {
             </div>
           )}
 
+          {/* 紫微合盤 */}
+          {ziwei && (
+            <div className="bg-white border border-slate-200 rounded-lg p-4">
+              <div className="flex items-center gap-4 mb-3">
+                <CompareRing score={ziwei.harmonyScore} label="紫微" />
+                <div>
+                  <h4 className="font-semibold">紫微合盤</h4>
+                  <p className="text-xs text-slate-500">命宮主星同宮/三方為吉;五行局相生為輔</p>
+                </div>
+              </div>
+              {ziwei.complement.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {ziwei.complement.map((c, i) => <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">{c}</span>)}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {ziwei.relations.length === 0 && <p className="text-sm text-slate-400">兩盤無明顯星曜互動</p>}
+                {ziwei.relations.map((r, i) => {
+                  const tone = r.type === '同宮' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : r.type === '三方' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-600 border-slate-200';
+                  return <span key={i} className={`text-xs px-2 py-1 rounded border ${tone}`} title={r.note}>{A.name}{r.aPalace} · {B.name}{r.bPalace} {r.aStars.join('、')}</span>;
+                })}
+              </div>
+            </div>
+          )}
+
           {/* 占星合盤 */}
           {astro && (
             <div className="bg-white border border-slate-200 rounded-lg p-4">
@@ -358,39 +391,10 @@ function Comparison() {
             </div>
           )}
 
-          {/* 紫微 命宮對照 */}
-          {A.ziwei && B.ziwei && <ZiweiCompare a={A} b={B} />}
-
           {/* 流年大限時間軸 */}
           {A.bazi && B.bazi && <LuckTimeline a={A} b={B} />}
         </div>
       )}
-    </div>
-  );
-}
-
-function mingStars(chart?: Chart): string[] {
-  if (!chart) return [];
-  const palaces = (chart.chartData as { palaces?: Array<{ isOriginalPalace: boolean; majorStars: Array<{ name: string }> }> }).palaces ?? [];
-  const ming = palaces.find((p) => p.isOriginalPalace);
-  return ming?.majorStars.map((s) => s.name) ?? [];
-}
-
-function ZiweiCompare({ a, b }: { a: Person; b: Person }) {
-  return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4">
-      <h4 className="font-semibold mb-3">紫微 · 命宮主星對照</h4>
-      <div className="grid grid-cols-2 gap-3 text-sm">
-        {[a, b].map((p) => {
-          const stars = mingStars(p.ziwei);
-          return (
-            <div key={p.name} className="border border-slate-200 rounded p-3">
-              <p className="text-xs text-slate-500 mb-1">{p.name} 命宮</p>
-              <p className="font-medium">{stars.length ? stars.join('、') : '空宮'}</p>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -623,6 +627,10 @@ function ChartDetail({ chart, onClose }: { chart: Chart; onClose: () => void }) 
   const [readings, setReadings] = useState<Reading[]>([]);
   const [adding, setAdding] = useState(false);
   const [newReading, setNewReading] = useState({ scope: 'natal' as ReadingScope, period: '', title: '', interpretationMd: '' });
+  const [genScope, setGenScope] = useState<ReadingScope>('natal');
+  const [genPeriod, setGenPeriod] = useState('');
+  const [genQuestion, setGenQuestion] = useState('');
+  const [generating, setGenerating] = useState(false);
 
   const reload = () =>
     api<{ data: Reading[] }>(`/api/charts/${chart.id}/readings`).then((r) =>
@@ -640,6 +648,26 @@ function ChartDetail({ chart, onClose }: { chart: Chart; onClose: () => void }) 
     setAdding(false);
     setNewReading({ scope: 'natal', period: '', title: '', interpretationMd: '' });
     reload();
+  };
+
+  const generateReading = async () => {
+    setGenerating(true);
+    try {
+      const body: Record<string, string> = { scope: genScope };
+      if (genPeriod.trim()) body.period = genPeriod.trim();
+      if (genScope === 'question') body.question = genQuestion.trim();
+      await api(`/api/charts/${chart.id}/readings/generate`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setGenPeriod('');
+      setGenQuestion('');
+      reload();
+    } catch (e) {
+      alert(`AI 生成失敗：${String(e)}`);
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const delReading = async (id: string) => {
@@ -671,8 +699,61 @@ function ChartDetail({ chart, onClose }: { chart: Chart; onClose: () => void }) 
             onClick={() => setAdding(true)}
             className="text-xs px-2 py-1 bg-slate-900 text-white rounded"
           >
-            + 新增解讀
+            + 手動新增
           </button>
+        </div>
+
+        {/* AI 一鍵生成解讀 */}
+        <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-200 rounded p-3 mb-3">
+          <div className="flex items-center gap-1.5 mb-2">
+            <span className="text-amber-600">✨</span>
+            <span className="text-sm font-medium text-slate-800">AI 命理解讀</span>
+            <span className="text-xs text-slate-400">— 由命理師 AI 依此盤生成</span>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs">
+              <span className="block text-slate-500 mb-0.5">範圍</span>
+              <select
+                value={genScope}
+                onChange={(e) => setGenScope(e.target.value as ReadingScope)}
+                className="border border-slate-200 rounded px-2 py-1 text-sm"
+              >
+                {Object.entries(SCOPE_LABEL).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </label>
+            {genScope === 'question' ? (
+              <label className="text-xs flex-1 min-w-[180px]">
+                <span className="block text-slate-500 mb-0.5">想問的問題</span>
+                <input
+                  type="text"
+                  value={genQuestion}
+                  onChange={(e) => setGenQuestion(e.target.value)}
+                  placeholder="例如：今年適合換工作嗎？"
+                  className="w-full border border-slate-200 rounded px-2 py-1 text-sm"
+                />
+              </label>
+            ) : genScope !== 'natal' ? (
+              <label className="text-xs">
+                <span className="block text-slate-500 mb-0.5">時期（選填）</span>
+                <input
+                  type="text"
+                  value={genPeriod}
+                  onChange={(e) => setGenPeriod(e.target.value)}
+                  placeholder={genScope === 'yearly' ? '2026' : genScope === 'monthly' ? '2026-06' : '時期'}
+                  className="border border-slate-200 rounded px-2 py-1 text-sm w-28"
+                />
+              </label>
+            ) : null}
+            <button
+              onClick={generateReading}
+              disabled={generating || (genScope === 'question' && !genQuestion.trim())}
+              className="px-3 py-1.5 bg-amber-600 text-white text-sm rounded-md disabled:opacity-40"
+            >
+              {generating ? '生成中…（約 10–20 秒）' : '✨ 生成解讀'}
+            </button>
+          </div>
         </div>
 
         {adding && (

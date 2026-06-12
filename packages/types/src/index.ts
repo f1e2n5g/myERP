@@ -1,7 +1,7 @@
 // 共用型別定義 - 跨 packages / workers / apps 引用
 export * from './schemas.js';
 
-export type Currency = 'TWD' | 'USD' | 'JPY' | 'EUR' | 'HKD' | 'GBP';
+export type Currency = 'TWD' | 'USD' | 'JPY' | 'EUR' | 'HKD' | 'GBP' | 'CNY' | 'USDT';
 
 export type AccountType = 'checking' | 'savings' | 'credit' | 'cash' | 'investment';
 

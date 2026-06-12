@@ -92,7 +92,7 @@ describe('authMiddleware', () => {
     const res = await app.request(
       '/api/ping',
       { method: 'GET', headers: { 'X-Dev-User': 'alice' } },
-      { ...baseEnv, ENVIRONMENT: 'staging', ALLOW_DEV_AUTH: 'true' },
+      { ...baseEnv, ENVIRONMENT: 'staging' as any, ALLOW_DEV_AUTH: 'true' },
     );
     expect(res.status).toBe(401);
   });

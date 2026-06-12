@@ -13,6 +13,11 @@ import Notes from './pages/Notes';
 import Files from './pages/Files';
 import Charts from './pages/Charts';
 import Plans from './pages/Plans';
+import Insurance from './pages/Insurance';
+import FixedExpenses from './pages/FixedExpenses';
+import Holdings from './pages/Holdings';
+import Reminders from './pages/Reminders';
+import BankAccounts from './pages/BankAccounts';
 import Cultivation from './pages/Cultivation';
 import Relationship from './pages/Relationship';
 import Partner from './pages/Partner';
@@ -43,6 +48,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <Route path="partner" element={<Partner />} />
         <Route path="decisions" element={<Decisions />} />
         <Route path="plans" element={<Plans />} />
+        <Route path="insurance" element={<Insurance />} />
+        <Route path="fixed-expenses" element={<FixedExpenses />} />
+        <Route path="holdings" element={<Holdings />} />
+        <Route path="reminders" element={<Reminders />} />
+        <Route path="bank-accounts" element={<BankAccounts />} />
         </Route>
       </Routes>
       </BrowserRouter>

@@ -363,6 +363,23 @@ export function parseCreateReading(input: unknown) {
   });
 }
 
+// AI 生成解讀:scope 必填,period(流年/流月時期)與 question(問事)選填
+export function parseGenerateReading(input: unknown) {
+  if (typeof input !== 'object' || input === null) fail('#', 'expected object');
+  const o = input as Record<string, unknown>;
+  if (!isOneOf(ReadingScope, o.scope)) fail('scope', 'invalid');
+  if (o.period !== undefined && o.period !== null && !isString(o.period)) fail('period', 'must be string');
+  if (o.question !== undefined && o.question !== null && !isString(o.question)) fail('question', 'must be string');
+  if (o.scope === 'question' && (!isString(o.question) || o.question.trim().length === 0)) {
+    fail('question', 'required when scope=question');
+  }
+  return ok({
+    scope: o.scope,
+    period: (o.period ?? undefined) as string | undefined,
+    question: (o.question ?? undefined) as string | undefined,
+  });
+}
+
 // === Chat ===
 export function parseChatRequest(input: unknown) {
   if (typeof input !== 'object' || input === null) fail('#', 'expected object');

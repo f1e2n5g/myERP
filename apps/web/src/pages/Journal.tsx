@@ -48,6 +48,13 @@ export default function Journal() {
     reload();
   }, [q, mode]);
 
+  // 切換 dev user 後自動重新載入(避免手動 F5)
+  useEffect(() => {
+    const handler = () => reload();
+    window.addEventListener('erp:devuser-changed', handler);
+    return () => window.removeEventListener('erp:devuser-changed', handler);
+  }, [q, mode]);
+
   const save = async (e: JournalEntry) => {
     if (e.id) {
       await api(`/api/journal/${e.id}`, { method: 'PATCH', body: JSON.stringify(e) });

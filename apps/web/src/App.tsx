@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import ChatDrawer from './components/ChatDrawer';
 import DevBanner from './components/DevBanner';
@@ -22,6 +22,11 @@ const navKeys: Array<{ to: string; labelKey: DictKey; icon: string }> = [
   { to: '/notes', labelKey: 'nav.notes', icon: 'pen' },
   { to: '/files', labelKey: 'nav.files', icon: 'folder' },
   { to: '/plans', labelKey: 'nav.plans', icon: 'gem' },
+  { to: '/insurance', labelKey: 'nav.insurance', icon: 'shield' },
+  { to: '/fixed-expenses', labelKey: 'nav.fixedExpenses', icon: 'exchange' },
+  { to: '/holdings', labelKey: 'nav.holdings', icon: 'trending' },
+  { to: '/reminders', labelKey: 'nav.reminders', icon: 'bell' },
+  { to: '/bank-accounts', labelKey: 'nav.bank', icon: 'bank' },
 ];
 
 // 品牌印記：八芒星羅盤
@@ -51,6 +56,15 @@ function Sigil({ className = 'w-9 h-9' }: { className?: string }) {
 export default function App() {
   const t = useT();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // 切換 dev user 後,整個 SPA 重新 mount 觸發所有 page 重新 fetch
+  // (比每個 page 各自訂閱更可靠;同一個 SPA,worker 都在原地)
+  useEffect(() => {
+    const handler = () => setReloadKey((k) => k + 1);
+    window.addEventListener('erp:devuser-changed', handler);
+    return () => window.removeEventListener('erp:devuser-changed', handler);
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -151,7 +165,7 @@ export default function App() {
           </header>
 
           <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-6 lg:py-8 animate-fade-in">
-            <Outlet />
+            <Outlet key={reloadKey} />
           </main>
 
           <footer className="text-center py-6 mt-10">

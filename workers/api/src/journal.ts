@@ -124,9 +124,11 @@ export async function createJournal(
   d1: D1Database,
   userId: string,
   data: { date: string; contentMd: string; mood: number | null; weather: string | null; tags: string[] },
+  opts: { id?: string } = {},
 ): Promise<JournalEntry> {
   const uid = assertUserId(userId);
-  const id = crypto.randomUUID();
+  // opts.id:回寫 diary-db 時用 diary-sync-{uid}-{diaryId} 命名,讓 path A 認得是同一筆
+  const id = opts.id ?? crypto.randomUUID();
   const db = getDb(d1);
   await db.insert(schema.journalEntries).values({
     id,

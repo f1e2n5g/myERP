@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>myERP · Cloudflare 部署架構與 DB 總覽</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12161f; --panel2:#0f1320; --ink:#e7ecf3;
+    --muted:#8a93a6; --line:#1f2636; --accent:#f59e0b; --accent2:#22d3ee;
+    --ok:#10b981; --warn:#f59e0b; --err:#ef4444; --c-cf:#f48120;
+    --c-d1:#3b82f6; --c-r2:#a855f7; --c-kv:#06b6d4; --c-vec:#ec4899;
+    --c-ai:#22c55e; --c-do:#eab308; --c-q:#facc15;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.6}
+  header{padding:48px 32px 24px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0b0d12 0%,#0b0d12 60%,#0e1118 100%)}
+  header h1{margin:0 0 8px;font-size:32px;letter-spacing:0.5px}
+  header p{margin:0;color:var(--muted);font-size:14px}
+  .badge{display:inline-block;padding:2px 8px;border:1px solid var(--line);border-radius:6px;font-size:11px;color:var(--muted);margin-right:6px}
+  main{max-width:1280px;margin:0 auto;padding:32px}
+  section{margin:48px 0}
+  h2{font-size:22px;margin:0 0 4px;border-left:3px solid var(--accent);padding-left:10px}
+  h3{font-size:16px;margin:24px 0 12px;color:#cbd5e1}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+
+  /* 通用卡片 */
+  .grid{display:grid;gap:16px}
+  .g-2{grid-template-columns:repeat(2,1fr)}
+  .g-3{grid-template-columns:repeat(3,1fr)}
+  .g-4{grid-template-columns:repeat(4,1fr)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .card h4{margin:0 0 10px;font-size:14px;color:#cbd5e1;letter-spacing:0.3px}
+  .card p{margin:0;font-size:13px;color:var(--muted)}
+
+  /* Cloud 服務 chips */
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:#0f1320;color:#cbd5e1}
+  .chip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
+  .chip.cf{--c:var(--c-cf)}
+  .chip.d1{--c:var(--c-d1)}
+  .chip.r2{--c:var(--c-r2)}
+  .chip.kv{--c:var(--c-kv)}
+  .chip.vec{--c:var(--c-vec)}
+  .chip.ai{--c:var(--c-ai)}
+  .chip.do{--c:var(--c-do)}
+  .chip.q{--c:var(--c-q)}
+
+  /* ASCII 架構圖 */
+  pre.diagram{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:20px;font-family:ui-monospace,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;font-size:12.5px;line-height:1.45;overflow-x:auto;color:#dbe3f1;white-space:pre}
+  .b-cf{color:#f48120;font-weight:700}
+  .b-d1{color:#60a5fa;font-weight:700}
+  .b-r2{color:#c084fc;font-weight:700}
+  .b-kv{color:#22d3ee;font-weight:700}
+  .b-vec{color:#f472b6;font-weight:700}
+  .b-ai{color:#4ade80;font-weight:700}
+  .b-do{color:#facc15;font-weight:700}
+
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  thead th{background:#0f1320;color:#cbd5e1;text-align:left;font-size:12px;letter-spacing:0.3px;padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0}
+  tbody td{padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#11161f}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0b0e16;border:1px solid var(--line);padding:1px 6px;border-radius:4px;font-size:12px;color:#fbbf24}
+  .tname{font-weight:600;color:#e2e8f0}
+  .meta-row{color:var(--muted);font-size:11px;display:block;margin-top:2px}
+  .tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:4px;background:#1a2233;color:#94a3b8;margin:2px 4px 2px 0}
+  details{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:var(--panel2)}
+  summary{cursor:pointer;padding:10px 14px;font-size:13px;color:#cbd5e1;font-weight:600;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸ ";color:var(--accent)}
+  details[open] summary::before{content:"▾ "}
+  details .body{padding:0 14px 12px;font-size:12.5px;color:var(--muted)}
+
+  /* TOC */
+  .toc{position:sticky;top:0;background:rgba(11,13,18,0.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px 32px;z-index:10;font-size:13px}
+  .toc a{color:var(--muted);margin-right:18px;text-decoration:none}
+  .toc a:hover{color:var(--accent)}
+
+  footer{padding:32px;text-align:center;color:var(--muted);font-size:12px;border-top:1px solid var(--line);margin-top:64px}
+
+  @media (max-width:900px){.g-2,.g-3,.g-4{grid-template-columns:1fr} pre.diagram{font-size:11px}}
+</style>
+</head>
+<body>
+
+<div class="toc">
+  <a href="#top">總覽</a>
+  <a href="#workers">Workers</a>
+  <a href="#bindings">Bindings</a>
+  <a href="#storage">D1 / R2 / KV / Vectorize</a>
+  <a href="#flow">資料流</a>
+  <a href="#db">DB Schema</a>
+</div>
+
+<header id="top">
+  <h1>☁️ myERP · Cloudflare 部署架構與 DB 總覽</h1>
+  <p>
+    <span class="badge">Monorepo: pnpm workspace</span>
+    <span class="badge">Wrangler v4</span>
+    <span class="badge">compatibility_date 2026-06-09</span>
+    <span class="badge">3 環境: dev / staging / production</span>
+  </p>
+  <p style="margin-top:8px;font-size:12px;color:#64748b">路徑:c:\Users\f1e2n\Desktop\myproject\myERP · 生成時間 2026-06-12</p>
+</header>
+
+<main>
+
+<!-- ===================== 1. WORKERS ===================== -->
+<section id="workers">
+  <h2>① Workers 部署拓樸</h2>
+  <p class="sub">3 個獨立 Worker,各自帶 cron trigger,共用同個 D1 / R2 / KV / Vectorize 綁定。</p>
+
+  <pre class="diagram">
+<span class="b-cf">Cloudflare Edge (全球 anycast)</span>
+│
+├── <span class="b-cf">personal-erp-api</span>           (workers/api)
+│     ├─ 對外 API:Hono router
+│     ├─ 靜態資產:Workers Assets ← apps/web/dist  (SPA fallback)
+│     ├─ cron: <code>0 1 * * *</code>  每日 01:00 UTC
+│     └─ cron: <code>*/5 * * * *</code> 每 5 分鐘
+│
+├── <span class="b-cf">personal-erp-cron-daily</span>     (workers/cron-daily)
+│     └─ cron: <code>7 16 * * *</code>   每日 16:07 UTC  (台北 00:07)
+│
+└── <span class="b-cf">personal-erp-cron-market</span>    (workers/cron-market)
+      └─ cron: <code>0 16 * * *</code>   每日 16:00 UTC  (預備盤中排程,目前單點)
+  </pre>
+
+  <div class="grid g-3" style="margin-top:20px">
+    <div class="card">
+      <h4>personal-erp-api <span class="chip cf">Worker</span></h4>
+      <p>主入口,跑 Hono REST + Hono RPC。內含 <code>/api/*</code> 業務路由、認證中介層、CORS、Rate-Limit、AI 對話、報價、風險計算、戰情中心、玄學、第三方 API Key 等。靜態資源透過 <code>ASSETS</code> binding 由同個 Worker 提供。</p>
+    </div>
+    <div class="card">
+      <h4>personal-erp-cron-daily <span class="chip cf">Cron</span></h4>
+      <p>每日例行:mysticalDaily 玄學推送、backup 備份邏輯。<br><code>7 16 * * *</code> UTC = 台北 00:07。</p>
+    </div>
+    <div class="card">
+      <h4>personal-erp-cron-market <span class="chip cf">Cron</span></h4>
+      <p>盤中排程 Worker。<br>目前 <code>0 16 * * *</code> UTC(16:00 = 台北 00:00),註解顯示預期擴展為美東盤中每 15 分鐘觸發。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 2. BINDINGS ===================== -->
+<section id="bindings">
+  <h2>② 環境與 Bindings</h2>
+  <p class="sub">三個 env 共用相同 binding schema,差異在於 <code>ALLOW_DEV_AUTH</code>、<code>ALLOWED_ORIGINS</code>、secrets。</p>
+
+  <table>
+    <thead>
+      <tr><th>Env</th><th>ALLOW_DEV_AUTH</th><th>ALLOWED_ORIGINS</th><th>用途</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><b>dev</b></td><td><code>true</code> (X-Dev-User 短路)</td><td><code>http://127.0.0.1:5173, http://localhost:5173</code></td><td>本地 wrangler dev</td></tr>
+      <tr><td><b>staging</b></td><td><code>false</code> (預設關)</td><td><code>https://staging.example.com</code></td><td>Cloudflare Tunnel + Access JWT</td></tr>
+      <tr><td><b>production</b></td><td><i>不帶</i> (雙閘永遠不開)</td><td><code>https://personal-erp-api-production.f1e2n5g.workers.dev</code></td><td>線上正式</td></tr>
+    </tbody>
+  </table>
+
+  <h3>完整 Binding 清單(api Worker · 每個 env 都相同)</h3>
+  <table>
+    <thead>
+      <tr><th>類型</th><th>Binding 名稱</th><th>資源名稱</th><th>ID / 識別</th><th>備註</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="chip d1">D1</span></td><td><code>DB</code></td><td>erp-db</td><td><code>0448cd25-5568-46e8-b432-89a33f753cd1</code></td><td>主資料庫 · migrations 來自 <code>packages/db/migrations</code></td></tr>
+      <tr><td><span class="chip d1">D1</span></td><td><code>DIARY_DB</code></td><td>diary-db</td><td><code>e127a91c-8e85-4b1b-b302-264c38648340</code></td><td>日記外部庫 · 透過 0011_diary_mirror 鏡像回 erp-db</td></tr>
+      <tr><td><span class="chip r2">R2</span></td><td><code>STORAGE</code></td><td>erp-files</td><td>—</td><td>通用檔案</td></tr>
+      <tr><td><span class="chip r2">R2</span></td><td><code>DIARY_R2</code></td><td>diary-attachments</td><td>—</td><td>日記附件</td></tr>
+      <tr><td><span class="chip r2">R2</span></td><td><code>ERP_R2</code></td><td>erp-attachments</td><td>—</td><td>ERP 附件</td></tr>
+      <tr><td><span class="chip kv">KV</span></td><td><code>KV</code></td><td>—</td><td><code>01e0a1532f254e15bbd0a14a98fbc768</code></td><td>快取 / feature flag</td></tr>
+      <tr><td><span class="chip vec">Vectorize</span></td><td><code>MEMORY</code></td><td>erp-semantic</td><td>—</td><td>語意搜尋 (Workers AI embeddings)</td></tr>
+      <tr><td><span class="chip ai">AI</span></td><td><code>AI</code></td><td>Workers AI</td><td>—</td><td>內建 LLM 推論</td></tr>
+      <tr><td><span class="chip cf">Assets</span></td><td><code>ASSETS</code></td><td>apps/web/dist</td><td>—</td><td>SPA fallback:html_handling=auto-trailing-slash</td></tr>
+      <tr><td><span class="chip cf">Vars</span></td><td>—</td><td>—</td><td>—</td><td>ENVIRONMENT / ALLOWED_ORIGINS / ACCESS_TEAM_DOMAIN / ACCESS_AUD</td></tr>
+      <tr><td><span class="chip cf">Secrets</span></td><td>—</td><td>—</td><td>wrangler secret put</td><td>ANTHROPIC_API_KEY / GITHUB_TOKEN / Access 簽章等</td></tr>
+    </tbody>
+  </table>
+
+  <h3>cron-daily / cron-market 共用綁定</h3>
+  <p style="color:var(--muted);font-size:13px">兩個 cron worker 都只綁 <code>DB</code>(erp-db),沒有 R2 / KV / AI,以最小權限運行。</p>
+</section>
+
+<!-- ===================== 3. STORAGE TOPOLOGY ===================== -->
+<section id="storage">
+  <h2>③ 儲存層拓樸</h2>
+  <pre class="diagram">
+<span class="b-d1">D1  ·  erp-db</span>  (主資料,所有業務表 + 多租戶欄位 user_id)
+   │  migrations: 0000 ~ 0013  (Drizzle / SQLite dialect)
+   │  共 <b>14 個 migration</b>,  跨 Phase 0 ~ Phase 5 + 戰情中心 + 玄學 + 多租戶 + B2B + 同步
+   │
+   ├── users / system_profile  (M1 多租戶)
+   ├── accounts / transactions / assets / networth_history
+   ├── positions / option_legs / risk_snapshots / risk_alerts / quote_cache
+   ├── tags / journal_entries / journal_entry_tags / notes / note_tags / files / file_tags
+   ├── conversations / messages / tool_audit / profile
+   ├── charts / readings                          (玄學)
+   ├── subscriptions / usage_counters / b2b_api_keys / b2b_usage_counters
+   ├── milestones / tasks / daily_logs / streaks / reminders
+   ├── fixed_expenses / decisions / sprint_goals
+   ├── partner_ledger / care_messages            (戰情中心)
+   ├── diary_entries_mirror                      (從 DIARY_DB 鏡像)
+   └── sync_failures / sync_log                  (同步健壯性)
+
+<span class="b-d1">D1  ·  diary-db</span>  (外部日記原始庫)
+   │  由 cron-daily / cron-market 排程同步至 erp-db.diary_entries_mirror
+   │  失敗寫入 sync_failures,成功寫入 sync_log
+
+<span class="b-r2">R2  ·  erp-files / erp-attachments / diary-attachments</span>
+   │  透過 binding STORAGE / ERP_R2 / DIARY_R2 對應
+
+<span class="b-kv">KV  ·  Namespace 01e0a1532...</span>
+   │  快取 / feature flag / rate-limit 計數
+
+<span class="b-vec">Vectorize  ·  erp-semantic</span>
+   │  embeddings 由 workers/api/src/embeddings.ts 寫入
+   │  給 RAG / 語意搜尋
+
+<span class="b-ai">Workers AI</span>
+   │  embeddings 模型 + chat 模型;成本計算走 M4.3 /api/cost
+  </pre>
+</section>
+
+<!-- ===================== 4. DATA FLOW ===================== -->
+<section id="flow">
+  <h2>④ 關鍵資料流</h2>
+
+  <div class="grid g-2">
+    <div class="card">
+      <h4>使用者請求</h4>
+      <pre class="diagram" style="font-size:11.5px">瀏覽器 (apps/web)
+   │ HTTPS
+   ▼
+Cloudflare Edge
+   │ CORS → auth → rate-limit
+   ▼
+personal-erp-api (Hono)
+   │ /api/*  → repo.ts → D1 (DB)
+   │ /assets/* → Workers Assets (SPA)
+   ▼
+Workers AI / Vectorize / R2 / KV  (按需)</pre>
+    </div>
+    <div class="card">
+      <h4>日記同步鏈</h4>
+      <pre class="diagram" style="font-size:11.5px">diary-db (D1)
+   │ 0011 diary_mirror + 0013 sync_log
+   ▼
+workers/cron-daily  (7 16 * * * UTC)
+   │ 讀取 diary-db → 寫入 erp-db.diary_entries_mirror
+   │ 失敗 → sync_failures
+   │ 成功 → sync_log
+   ▼
+前端 /api/diary/*  從 erp-db 查詢</pre>
+    </div>
+    <div class="card">
+      <h4>戰情中心資料來源</h4>
+      <pre class="diagram" style="font-size:11.5px">workers/api/src/commandCenter.ts
+   ├─ 自我修煉  → milestones / tasks / daily_logs / streaks
+   ├─ 關係      → partner_ledger / care_messages
+   ├─ 壯壯現金流 → fixed_expenses / subscriptions
+   ├─ 玄學決策  → charts / readings / decisions
+   └─ 整合 Dashboard → 多張表 JOIN 一次回傳</pre>
+    </div>
+    <div class="card">
+      <h4>AI / RAG 鏈</h4>
+      <pre class="diagram" style="font-size:11.5px">使用者 → /api/assistant (assistant.ts)
+   │ parseChatRequest (zod)
+   │ → Workers AI  (env.AI)
+   │ → tool 呼叫 (tool_audit 留痕)
+   │ → RAG: Vectorize(env.MEMORY) 查詢語意
+   │ → 計入 usage_counters / 成本估算
+   ▼
+conversations + messages (D1)</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 5. DB SCHEMA ===================== -->
+<section id="db">
+  <h2>⑤ DB Schema (erp-db · 14 個 migration)</h2>
+  <p class="sub">所有表都帶 <code>user_id</code> 多租戶欄位(M1 之後),以 <code>users.id</code> 為外鍵。</p>
+
+  <details open>
+    <summary><span class="tname">0000_initial</span> — 核心帳本 <span class="tag">Phase 0</span><span class="tag">4 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>accounts</code></td><td>id, name, type, currency, balance, user_id</td><td>帳戶(銀行/現金/投資)</td></tr>
+          <tr><td><code>transactions</code></td><td>id, account_id, amount, category, occurred_at, user_id</td><td>收支明細</td></tr>
+          <tr><td><code>assets</code></td><td>id, name, value, kind, acquired_at, user_id</td><td>資產(非帳戶類)</td></tr>
+          <tr><td><code>networth_history</code></td><td>id, snapshot_at, total, by_category(json), user_id</td><td>淨值快照</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0001_phase2_positions</span> — 投資部位與風險 <span class="tag">Phase 2</span><span class="tag">5 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>positions</code></td><td>id, symbol, qty, cost_basis, opened_at, user_id</td><td>股票/期權部位</td></tr>
+          <tr><td><code>option_legs</code></td><td>id, position_id, strike, expiry, right, qty, premium</td><td>選擇權腿</td></tr>
+          <tr><td><code>risk_snapshots</code></td><td>id, position_id, iv, delta, gamma, vega, theta, ts</td><td>Greeks 快照</td></tr>
+          <tr><td><code>risk_alerts</code></td><td>id, position_id, level, message, created_at</td><td>風險告警</td></tr>
+          <tr><td><code>quote_cache</code></td><td>symbol, last, bid, ask, iv, fetched_at</td><td>報價快取</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0002_phase3_journal</span> — 日記與檔案 <span class="tag">Phase 3</span><span class="tag">7 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>tags</code></td><td>id, name, color, user_id</td><td>標籤主表</td></tr>
+          <tr><td><code>journal_entries</code></td><td>id, title, body_md, mood, occurred_at, user_id</td><td>日記</td></tr>
+          <tr><td><code>journal_entry_tags</code></td><td>journal_entry_id, tag_id</td><td>日記 ↔ 標籤</td></tr>
+          <tr><td><code>notes</code></td><td>id, title, body_md, user_id</td><td>筆記</td></tr>
+          <tr><td><code>note_tags</code></td><td>note_id, tag_id</td><td>筆記 ↔ 標籤</td></tr>
+          <tr><td><code>files</code></td><td>id, r2_key, mime, size, sha256, user_id</td><td>R2 檔案索引</td></tr>
+          <tr><td><code>file_tags</code></td><td>file_id, tag_id</td><td>檔案 ↔ 標籤</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0003_phase5_assistant</span> — AI 助理 <span class="tag">Phase 5</span><span class="tag">4 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>conversations</code></td><td>id, title, model, user_id, created_at</td><td>對話 session</td></tr>
+          <tr><td><code>messages</code></td><td>id, conversation_id, role, content, tokens_in, tokens_out</td><td>訊息(LLM 對話)</td></tr>
+          <tr><td><code>tool_audit</code></td><td>id, message_id, tool, args(json), result(json), ts</td><td>工具呼叫審計</td></tr>
+          <tr><td><code>profile</code></td><td>id, user_id, key, value(json)</td><td>使用者設定/偏好</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0004_phase4_mystical</span> — 玄學 <span class="tag">Phase 4</span><span class="tag">2 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>charts</code></td><td>id, type(bazi/ziwei/aspect), payload(json), user_id</td><td>命盤原資料</td></tr>
+          <tr><td><code>readings</code></td><td>id, chart_id, question, interpretation_md, user_id</td><td>解讀結果</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0005_conversation_summary</span> — 對話摘要 <span class="tag">Phase 5 加強</span><span class="tag">補丁</span></summary>
+    <div class="body"><p>為 conversations 加上摘要欄位,供長對話壓縮 token 用。</p></div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0006_multitenancy</span> — M1 多租戶 <span class="tag">M1</span><span class="tag">4 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>users</code></td><td>id (sub), email, name, plan, created_at</td><td>多租戶主表(來自 Cloudflare Access JWT)</td></tr>
+          <tr><td><code>__tags_new</code></td><td>(重建 tags 結構加 user_id)</td><td>多租戶重構過渡表</td></tr>
+          <tr><td><code>system_profile</code></td><td>key, value(json), updated_at</td><td>系統層級設定</td></tr>
+          <tr><td><code>__profile_new</code></td><td>(profile 加 user_id)</td><td>多租戶過渡表</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0007_networth_unique_and_fx_seed</span> — 淨值唯一性 + 匯率種子 <span class="tag">M1 加強</span><span class="tag">補丁</span></summary>
+    <div class="body"><p>給 <code>networth_history</code> 加 unique(user_id, snapshot_at) 並 seed 預設 FX。</p></div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0008_subscriptions_and_usage</span> — 訂閱 / 用量 <span class="tag">M3</span><span class="tag">2 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>subscriptions</code></td><td>id, user_id, plan, status, current_period_end</td><td>訂閱狀態</td></tr>
+          <tr><td><code>usage_counters</code></td><td>id, user_id, period(YYYY-MM), metric, count</td><td>每月用量計數</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0009_b2b_api_keys</span> — 對外 B2B API <span class="tag">M5</span><span class="tag">2 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>b2b_api_keys</code></td><td>id, key_hash, owner, scopes(json), expires_at</td><td>B2B API 金鑰</td></tr>
+          <tr><td><code>b2b_usage_counters</code></td><td>id, key_id, period, metric, count</td><td>B2B 用量</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0010_command_center</span> — 戰情指揮中心 <span class="tag">M6 / 0010</span><span class="tag">10 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>milestones</code></td><td>id, title, target_date, status, user_id</td><td>自我修煉里程碑</td></tr>
+          <tr><td><code>tasks</code></td><td>id, title, due_at, status, milestone_id</td><td>任務</td></tr>
+          <tr><td><code>daily_logs</code></td><td>id, log_date, content_md, mood, energy</td><td>每日紀錄</td></tr>
+          <tr><td><code>streaks</code></td><td>id, kind, current, best, last_hit_at</td><td>連續天數</td></tr>
+          <tr><td><code>reminders</code></td><td>id, title, fire_at, channel, status</td><td>提醒</td></tr>
+          <tr><td><code>fixed_expenses</code></td><td>id, name, amount, billing_day, category</td><td>壯壯現金流 - 固定支出</td></tr>
+          <tr><td><code>decisions</code></td><td>id, question, options(json), chosen, reviewed_at</td><td>玄學/重大決策</td></tr>
+          <tr><td><code>sprint_goals</code></td><td>id, title, period, kpis(json), user_id</td><td>衝刺目標</td></tr>
+          <tr><td><code>partner_ledger</code></td><td>id, partner, event, delta, note</td><td>關係帳本</td></tr>
+          <tr><td><code>care_messages</code></td><td>id, partner, channel, sent_at, body</td><td>關懷訊息</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0011_diary_mirror</span> — 日記鏡像 <span class="tag">同步</span><span class="tag">1 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>diary_entries_mirror</code></td><td>id, source_id, user_id, title, body, occurred_at, synced_at</td><td>從 diary-db 同步而來的可查詢鏡像</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0012_sync_failures</span> — 同步失敗死信 <span class="tag">同步</span><span class="tag">1 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>sync_failures</code></td><td>id, source, payload(json), error, occurred_at, retry_count</td><td>同步失敗記錄,可手動重試</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="tname">0013_sync_log</span> — 同步成功日誌 <span class="tag">同步</span><span class="tag">1 表</span></summary>
+    <div class="body">
+      <table>
+        <thead><tr><th>資料表</th><th>主要欄位</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>sync_log</code></td><td>id, source, target_table, rows, started_at, finished_at, status</td><td>同步健康監控</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <h3 style="margin-top:24px">統計</h3>
+  <div class="grid g-4">
+    <div class="card"><h4>14</h4><p>Migration 數</p></div>
+    <div class="card"><h4>~45</h4><p>資料表 (估)</p></div>
+    <div class="card"><h4>3</h4><p>D1 邏輯庫 (erp-db, diary-db, mirror)</p></div>
+    <div class="card"><h4>3</h4><p>R2 bucket</p></div>
+  </div>
+</section>
+
+<footer>
+  自動產生 · 來源:workers/*/wrangler.jsonc · packages/db/migrations/* · 2026-06-12
+</footer>
+
+</main>
+</body>
+</html>

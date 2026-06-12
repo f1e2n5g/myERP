@@ -1,10 +1,10 @@
 // Cloudflare Workers config — @erp/api
 // Wrangler v4 — see https://developers.cloudflare.com/workers/wrangler/configuration/
-// M1.2 拆分為 [env.dev]/[env.staging]/[env.production] 三段
-//   - prod 段不帶 ALLOW_DEV_AUTH,避免評審 topRisk #2(dev shortcut 誤開)
-//   - 各環境 secret 用 wrangler secret put 分別設定
-//   - ALLOWED_ORIGINS 各環境獨立設定
-//   - D1/R2 bindings 必須放在各 env 內(top-level 不繼承到 env)
+// 單一環境: dev 即正式(沒有 staging / production 拆分)
+//   - 部署 URL:https://personal-erp-api-dev.f1e2n5g.workers.dev
+//   - ALLOW_DEV_AUTH 永遠 true(X-Dev-User 短路,單人開發用)
+//   - ALLOWED_ORIGINS 包含 localhost:5173 (Vite dev) 與 production workers.dev
+//   - secrets 用 wrangler secret put 統一管理
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "personal-erp-api",
@@ -15,7 +15,9 @@
   "vars": {
     "ENVIRONMENT": "dev",
     "ALLOW_DEV_AUTH": "true",
-    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173"
+    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173,https://personal-erp-api-dev.f1e2n5g.workers.dev",
+    "ACCESS_TEAM_DOMAIN": "dev.placeholder",
+    "ACCESS_AUD": "dev-placeholder-aud"
   },
 
   // Workers Static Assets — 把 apps/web/dist 整合進同個 Worker
@@ -35,126 +37,31 @@
     "crons": ["0 1 * * *", "*/5 * * * *"]
   },
 
-  // ============================================================
-  // dev 環境(本地 + wrangler dev)
-  //   - ALLOW_DEV_AUTH=true 開啟 X-Dev-User 短路
-  //   - ACCESS_TEAM_DOMAIN/ACCESS_AUD 為佔位,本地不驗證
-  // ============================================================
-  "env": {
-    "dev": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "erp-db",
-          "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
-          "migrations_dir": "../../packages/db/migrations"
-        },
-        {
-          "binding": "DIARY_DB",
-          "database_name": "diary-db",
-          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
-        }
-      ],
-      "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" },
-        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
-        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
-      ],
-      "kv_namespaces": [
-        { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
-      ],
-      "vectorize": [
-        { "binding": "MEMORY", "index_name": "erp-semantic" }
-      ],
-      "ai": {
-        "binding": "AI"
-      },
-      "vars": {
-        "ENVIRONMENT": "dev",
-        "ALLOW_DEV_AUTH": "true",
-        "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173",
-        "ACCESS_TEAM_DOMAIN": "dev.placeholder",
-        "ACCESS_AUD": "dev-placeholder-aud"
-      }
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "erp-db",
+      "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
+      "migrations_dir": "../../packages/db/migrations"
     },
-
-    // ============================================================
-    // staging(透過 cloudflared tunnel 連到 Access JWT)
-    //   - ALLOW_DEV_AUTH 預設 false(可手動開啟測試)
-    //   - secrets 透過 wrangler secret put 設定
-    // ============================================================
-    "staging": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "erp-db",
-          "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
-          "migrations_dir": "../../packages/db/migrations"
-        },
-        {
-          "binding": "DIARY_DB",
-          "database_name": "diary-db",
-          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
-        }
-      ],
-      "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" },
-        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
-        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
-      ],
-      "kv_namespaces": [
-        { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
-      ],
-      "vectorize": [
-        { "binding": "MEMORY", "index_name": "erp-semantic" }
-      ],
-      "ai": {
-        "binding": "AI"
-      },
-      "vars": {
-        "ENVIRONMENT": "staging",
-        "ALLOWED_ORIGINS": "https://staging.example.com"
-      }
-    },
-
-    // ============================================================
-    // production
-    //   - 不帶 ALLOW_DEV_AUTH(雙閘永遠不開)
-    //   - secrets 透過 wrangler secret put 設定
-    //   - CI 必須檢查 wrangler secret list 含 ACCESS_AUD
-    // ============================================================
-    "production": {
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "erp-db",
-          "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
-          "migrations_dir": "../../packages/db/migrations"
-        },
-        {
-          "binding": "DIARY_DB",
-          "database_name": "diary-db",
-          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
-        }
-      ],
-      "r2_buckets": [
-        { "binding": "STORAGE", "bucket_name": "erp-files" },
-        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
-        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
-      ],
-      "kv_namespaces": [
-        { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
-      ],
-      "vectorize": [
-        { "binding": "MEMORY", "index_name": "erp-semantic" }
-      ],
-      "ai": {
-        "binding": "AI"
-      },
-      "vars": {
-        "ENVIRONMENT": "production",
-        "ALLOWED_ORIGINS": "https://personal-erp-api-production.f1e2n5g.workers.dev"
-      }
+    {
+      "binding": "DIARY_DB",
+      "database_name": "diary-db",
+      "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
     }
+  ],
+  "r2_buckets": [
+    { "binding": "STORAGE", "bucket_name": "erp-files" },
+    { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
+    { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
+  ],
+  "kv_namespaces": [
+    { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
+  ],
+  "vectorize": [
+    { "binding": "MEMORY", "index_name": "erp-semantic" }
+  ],
+  "ai": {
+    "binding": "AI"
   }
 }

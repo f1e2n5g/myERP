@@ -2,6 +2,7 @@
 export interface Env {
   DB: D1Database;
   DIARY_DB?: D1Database;
+  DIARY_OWNER_USER_ID?: string;
   KV: KVNamespace;
   CACHE?: KVNamespace;
   STORAGE?: R2Bucket;

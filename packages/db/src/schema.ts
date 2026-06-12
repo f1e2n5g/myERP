@@ -674,6 +674,55 @@ export const fixedExpenses = sqliteTable(
   }),
 );
 
+export const insurancePolicies = sqliteTable(
+  'insurance_policies',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    company: text('company').notNull(),
+    policyName: text('policy_name').notNull(),
+    annualPremium: real('annual_premium').notNull(),
+    nextDueDate: text('next_due_date'),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    note: text('note'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('insurance_policies_user_idx').on(t.userId),
+  }),
+);
+
+export const holdings = sqliteTable(
+  'holdings',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    market: text('market').notNull(),
+    symbol: text('symbol').notNull(),
+    name: text('name').notNull(),
+    assetClass: text('asset_class').notNull(),
+    quantity: real('quantity').notNull().default(0),
+    costBasis: real('cost_basis').notNull().default(0),
+    costBasisCcy: text('cost_basis_ccy').notNull().default('TWD'),
+    currentPrice: real('current_price'),
+    marketValue: real('market_value').notNull().default(0),
+    marketValueCcy: text('market_value_ccy').notNull().default('TWD'),
+    pnl: real('pnl').notNull().default(0),
+    pnlPct: real('pnl_pct'),
+    account: text('account'),
+    note: text('note'),
+    asOfDate: text('as_of_date'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => ({
+    userIdx: index('holdings_user_idx').on(t.userId),
+    marketIdx: index('holdings_market_idx').on(t.market),
+    symbolIdx: index('holdings_symbol_idx').on(t.symbol),
+  }),
+);
+
 export const decisions = sqliteTable(
   'decisions',
   {

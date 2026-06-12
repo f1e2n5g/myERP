@@ -6,7 +6,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "dev": "wrangler dev -c ./wrangler.jsonc",
-    "deploy": "wrangler deploy -c ./wrangler.jsonc --env production",
+    "deploy": "wrangler deploy -c ./wrangler.jsonc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
