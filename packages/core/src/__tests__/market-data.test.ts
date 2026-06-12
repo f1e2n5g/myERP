@@ -4,6 +4,7 @@ import {
   midPrice,
   lookupContract,
   deriveIV,
+  __resetYahooAuthForTest,
   type OptionChain,
 } from '../market-data.js';
 
@@ -99,13 +100,25 @@ describe('YahooFinanceProvider.getOptionChain', () => {
   let originalFetch: typeof fetch;
   beforeEach(() => {
     originalFetch = globalThis.fetch;
+    __resetYahooAuthForTest();
   });
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
+  // crumb+cookie 認證步驟的 mock(fc.yahoo.com 帶 set-cookie / getcrumb 回 crumb 文字)
+  const authResponse = (url: string): Response | null => {
+    if (url.includes('fc.yahoo.com')) {
+      return new Response('', { status: 404, headers: { 'set-cookie': 'A3=testcookie; Path=/' } });
+    }
+    if (url.includes('getcrumb')) return new Response('testcrumb', { status: 200 });
+    return null;
+  };
+
   it('解析 options 端點', async () => {
     const fakeFetch = vi.fn(async (url: string) => {
+      const a = authResponse(url);
+      if (a) return a;
       if (url.includes('?date=')) {
         return new Response(
           JSON.stringify({
@@ -160,8 +173,10 @@ describe('YahooFinanceProvider.getOptionChain', () => {
   });
 
   it('差距過大的到期日回 null', async () => {
-    const fakeFetch = vi.fn(async () =>
-      new Response(
+    const fakeFetch = vi.fn(async (url: string) => {
+      const a = authResponse(url);
+      if (a) return a;
+      return new Response(
         JSON.stringify({
           optionChain: {
             result: [
@@ -170,8 +185,8 @@ describe('YahooFinanceProvider.getOptionChain', () => {
           },
         }),
         { status: 200 },
-      ),
-    );
+      );
+    });
     globalThis.fetch = fakeFetch as unknown as typeof fetch;
 
     const p = new YahooFinanceProvider();
@@ -179,8 +194,22 @@ describe('YahooFinanceProvider.getOptionChain', () => {
     expect(chain).toBeNull();
   });
 
-  it('HTTP 失敗回 null(不拋)', async () => {
-    const fakeFetch = vi.fn(async () => new Response('error', { status: 500 }));
+  it('options HTTP 失敗回 null(不拋)', async () => {
+    const fakeFetch = vi.fn(async (url: string) => {
+      const a = authResponse(url);
+      if (a) return a;
+      return new Response('error', { status: 500 });
+    });
+    globalThis.fetch = fakeFetch as unknown as typeof fetch;
+
+    const p = new YahooFinanceProvider();
+    const chain = await p.getOptionChain('AAPL', '2027-12-31');
+    expect(chain).toBeNull();
+  });
+
+  it('認證失敗(拿不到 cookie)回 null', async () => {
+    // fc.yahoo.com 不帶 set-cookie → getYahooAuth 回 null → 不打 options
+    const fakeFetch = vi.fn(async () => new Response('', { status: 200 }));
     globalThis.fetch = fakeFetch as unknown as typeof fetch;
 
     const p = new YahooFinanceProvider();

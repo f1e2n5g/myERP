@@ -19,13 +19,16 @@ export function computePositionPnL(
   position: Position,
   legs: OptionLeg[],
   spot: number,
-  iv = 0.3,
+  // iv 可給單一數值(所有腿共用,預設 0.3 fallback),或給 per-leg resolver
+  // 以套用各腿真實 IV(從 option chain 取得);無資料時 resolver 自行回 0.3
+  iv: number | ((leg: OptionLeg) => number) = 0.3,
   rate = 0,
 ): PnLBreakdown {
+  const ivFor = (leg: OptionLeg): number => (typeof iv === 'function' ? iv(leg) : iv);
   // 計算每腿現值 + 凍結進 snapshot
   const frozen: FrozenLeg[] = legs.map((leg) => ({
     ...leg,
-    currentValue: estimateLegValue(leg, spot, rate, iv),
+    currentValue: estimateLegValue(leg, spot, rate, ivFor(leg)),
   }));
 
   // 開倉時的 debit/credit:

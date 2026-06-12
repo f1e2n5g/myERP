@@ -57,6 +57,24 @@ function getProvider(d1: D1Database) {
   );
 }
 
+// 從 option chain 取各腿真實 IV:優先用 chain 直接給的 IV,其次用 mid 反推,
+// 都沒有才回 0.3 fallback。給 computePositionPnL 算 P&L 用。
+function resolveLegIv(
+  chain: OptionChain | null,
+  leg: Pick<OptionLeg, 'strike' | 'optionType' | 'expiry'>,
+  spot: number,
+): number {
+  if (chain) {
+    const c = lookupContract(chain, leg.strike, leg.optionType);
+    if (c) {
+      // Yahoo 有時回 garbage IV(如 1e-5),低於 2% 視為無效 → 改用 mid 反推
+      if (c.iv != null && c.iv > 0.02) return c.iv;
+      if (c.mid > 0) return deriveIV(c.mid, chain.underlyingPrice || spot, leg.strike, leg.expiry, leg.optionType);
+    }
+  }
+  return 0.3;
+}
+
 // === Per-user 風控(被 fan-out 呼叫) ===
 async function runRiskCheckForUser(
   d1: D1Database,
@@ -170,30 +188,14 @@ async function runRiskCheckForUser(
       continue;
     }
 
-    const ivByLeg = new Map<string, number>();
-    for (const leg of legs) {
-      const key = `${position.symbol}|${leg.expiry}`;
-      const chain = chainByKey.get(key);
-      let iv = 0.3;
-      if (chain) {
-        const c = lookupContract(chain, leg.strike, leg.optionType);
-        if (c) {
-          if (c.iv != null && c.iv > 0) {
-            iv = c.iv;
-          } else if (c.mid > 0) {
-            iv = deriveIV(c.mid, chain.underlyingPrice || spot, leg.strike, leg.expiry, leg.optionType);
-          }
-        }
-      }
-      ivByLeg.set(leg.id, iv);
-    }
-
     const evaluation = evaluatePosition({
       position,
       legs,
       spot,
       netLiquidity: netLiquidityUsd,
       now: new Date(),
+      // 用 option chain 的真實 IV 算 P&L(取代 0.3 fallback)
+      ivByLeg: (leg) => resolveLegIv(chainByKey.get(`${position.symbol}|${leg.expiry}`) ?? null, leg, spot),
     });
 
     const enrichedLegs: FrozenLeg[] = evaluation.pnl.currentLegValues.map((f) => {
@@ -359,29 +361,33 @@ export async function runRiskCheckForPosition(
     netLiquidityUsd += convertWith(acc.balance, acc.currency as Currency, 'USD', rates);
   }
 
+  // 先抓 option chain,讓 P&L 用真實 IV(取代 0.3 fallback)
+  let chain: OptionChain | null = null;
+  try {
+    chain = await provider.getOptionChain(position.symbol, legs[0]!.expiry);
+  } catch {
+    // 忽略,chain 維持 null → resolveLegIv 回 0.3
+  }
+
   const evaluation = evaluatePosition({
     position,
     legs,
     spot,
     netLiquidity: netLiquidityUsd,
     now: new Date(),
+    ivByLeg: (leg) => resolveLegIv(chain, leg, spot),
   });
 
-  let enrichedLegs = evaluation.pnl.currentLegValues;
-  try {
-    const chain = await provider.getOptionChain(position.symbol, legs[0]!.expiry);
-    if (chain) {
-      enrichedLegs = evaluation.pnl.currentLegValues.map((f) => {
+  // legsJson 的 currentValue 優先用 chain 真實 mid
+  const enrichedLegs = chain
+    ? evaluation.pnl.currentLegValues.map((f) => {
         const leg = legs.find((l) => l.id === f.id);
         if (!leg) return f;
-        const c = lookupContract(chain, leg.strike, leg.optionType);
+        const c = lookupContract(chain!, leg.strike, leg.optionType);
         if (c && c.mid > 0) return { ...f, currentValue: c.mid };
         return f;
-      });
-    }
-  } catch {
-    // 忽略
-  }
+      })
+    : evaluation.pnl.currentLegValues;
 
   const snapId = crypto.randomUUID();
   await db.insert(schema.riskSnapshots).values({

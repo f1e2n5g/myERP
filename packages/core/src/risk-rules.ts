@@ -14,6 +14,8 @@ export interface RiskContext {
   spot: number;
   netLiquidity: number; // 帳戶可用流動性(用來算 margin ratio)
   now: Date;
+  // 各腿真實 IV resolver(從 option chain 取);未提供時 P&L 用 0.3 fallback
+  ivByLeg?: (leg: OptionLeg) => number;
 }
 
 export interface RuleHit {
@@ -42,7 +44,7 @@ const CONTRACT_MULTIPLIER = 100;
 // 規則 8: net 權利金為正(short 部位)且 P&L < 0 但 DTE < 14 → warn
 export function evaluatePosition(ctx: RiskContext): RiskEvaluation {
   const { position, legs, spot, netLiquidity, now } = ctx;
-  const pnl = computePositionPnL(position, legs, spot);
+  const pnl = computePositionPnL(position, legs, spot, ctx.ivByLeg);
   const earliestExpiry = legs.reduce(
     (min, l) => (l.expiry < min ? l.expiry : min),
     legs[0]?.expiry ?? '',

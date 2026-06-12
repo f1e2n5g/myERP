@@ -105,6 +105,48 @@ describe('computePositionPnL', () => {
     // max loss ≈ 500(debit)
     expect(pnl.maxLoss).toBeCloseTo(-500, 0);
   });
+
+  it('per-leg IV resolver:真實 IV 會改變 currentValue 與 netPnl', () => {
+    const legs: OptionLeg[] = [
+      {
+        id: 'l1', positionId: 'p1', legIndex: 0,
+        action: 'sell', optionType: 'put', strike: 100,
+        expiry: '2027-01-15', premium: 5, quantity: 1,
+      },
+    ];
+    const position: Position = {
+      id: 'p1', symbol: 'TEST', strategy: 'short_put', status: 'open',
+      openedAt: '2026-06-01', closedAt: null, netPremium: 5, contracts: 1,
+      underlyingPriceAtOpen: 100, note: null, createdAt: '2026-06-01T00:00:00Z',
+    };
+    const lowIv = computePositionPnL(position, legs, 100, 0.3, 0);
+    // resolver 給較高的真實 IV → 選擇權現值變高
+    const highIv = computePositionPnL(position, legs, 100, () => 0.6, 0);
+    const lowVal = lowIv.currentLegValues[0]!.currentValue;
+    const highVal = highIv.currentLegValues[0]!.currentValue;
+    expect(highVal).toBeGreaterThan(lowVal);
+    // short put:買回成本變高 → netPnl 變低
+    expect(highIv.netPnl).toBeLessThan(lowIv.netPnl);
+  });
+
+  it('evaluatePosition 吃 ivByLeg 後 P&L 與預設 0.3 不同', () => {
+    const legs: OptionLeg[] = [
+      {
+        id: 'l1', positionId: 'p1', legIndex: 0,
+        action: 'sell', optionType: 'put', strike: 100,
+        expiry: '2027-01-15', premium: 5, quantity: 1,
+      },
+    ];
+    const position: Position = {
+      id: 'p1', symbol: 'TEST', strategy: 'short_put', status: 'open',
+      openedAt: '2026-06-01', closedAt: null, netPremium: 5, contracts: 1,
+      underlyingPriceAtOpen: 100, note: null, createdAt: '2026-06-01T00:00:00Z',
+    };
+    const base = { position, legs, spot: 100, netLiquidity: 100_000, now: new Date() };
+    const def = evaluatePosition(base);
+    const real = evaluatePosition({ ...base, ivByLeg: () => 0.6 });
+    expect(real.pnl.netPnl).not.toBeCloseTo(def.pnl.netPnl, 1);
+  });
 });
 
 describe('risk rules', () => {

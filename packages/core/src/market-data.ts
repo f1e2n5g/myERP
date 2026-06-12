@@ -33,8 +33,59 @@ export interface OptionChain {
 // GET /v8/finance/chart/<SYMBOL> 仍可匿名存取,price 在 result[0].meta.regularMarketPrice
 const CHART_ENDPOINT = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const OPTIONS_ENDPOINT = 'https://query1.finance.yahoo.com/v7/finance/options';
+// option chain 端點現已要求 crumb+cookie 認證(quote v8 chart 不需要):
+// GET fc.yahoo.com 取 A3 cookie → GET getcrumb(帶 cookie)→ options 帶 cookie + ?crumb
+const COOKIE_ENDPOINT = 'https://fc.yahoo.com/';
+const CRUMB_ENDPOINT = 'https://query1.finance.yahoo.com/v1/test/getcrumb';
+const AUTH_TTL_MS = 20 * 60 * 1000; // cookie+crumb 重用 20 分鐘
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+interface YahooAuth {
+  cookie: string;
+  crumb: string;
+  fetchedAt: number;
+}
+// 模組層級快取(同一 isolate 內跨 request 重用,避免每次 risk run 都重抓 cookie/crumb)
+let cachedAuth: YahooAuth | null = null;
+
+/** 測試用:清掉 cookie/crumb 快取,讓每個 case 從 cold state 開始 */
+export function __resetYahooAuthForTest(): void {
+  cachedAuth = null;
+}
+
+// 取 Yahoo crumb+cookie;任一步失敗回 null(呼叫端 fallback,不拋)
+async function getYahooAuth(forceRefresh = false): Promise<YahooAuth | null> {
+  if (!forceRefresh && cachedAuth && Date.now() - cachedAuth.fetchedAt < AUTH_TTL_MS) {
+    return cachedAuth;
+  }
+  try {
+    // fc.yahoo.com 常回 404,但仍會帶 Set-Cookie(A3),照用
+    const cookieRes = await fetch(COOKIE_ENDPOINT, { headers: { 'User-Agent': USER_AGENT } });
+    const h = cookieRes.headers as Headers & { getSetCookie?: () => string[] };
+    let pairs: string[] = typeof h.getSetCookie === 'function' ? h.getSetCookie() : [];
+    if (pairs.length === 0) {
+      const sc = cookieRes.headers.get('set-cookie');
+      if (sc) pairs = [sc];
+    }
+    const cookie = pairs.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+    if (!cookie) return null;
+
+    const crumbRes = await fetch(CRUMB_ENDPOINT, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain', Cookie: cookie },
+    });
+    if (!crumbRes.ok) return null;
+    const crumb = (await crumbRes.text()).trim();
+    // crumb 應是短字串;若是 HTML/空表示認證失敗
+    if (!crumb || crumb.length > 32 || crumb.includes('<')) return null;
+
+    cachedAuth = { cookie, crumb, fetchedAt: Date.now() };
+    return cachedAuth;
+  } catch (e) {
+    console.warn(`[yahoo] getYahooAuth failed: ${String(e)}`);
+    return null;
+  }
+}
 
 interface YahooChartResponse {
   chart?: {
@@ -126,17 +177,33 @@ export class YahooFinanceProvider implements MarketDataProvider {
     return settled.filter((q): q is Quote => q !== null);
   }
 
+  // 帶 crumb+cookie 打 options 端點;遇 401/403(crumb 過期)刷新認證重試一次
+  private async optionsFetch(url: string): Promise<Response | null> {
+    let auth = await getYahooAuth();
+    if (!auth) return null;
+    const withCrumb = (a: YahooAuth) =>
+      fetch(`${url}${url.includes('?') ? '&' : '?'}crumb=${encodeURIComponent(a.crumb)}`, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', Cookie: a.cookie },
+      });
+    let res = await withCrumb(auth);
+    if (res.status === 401 || res.status === 403) {
+      auth = await getYahooAuth(true);
+      if (!auth) return null;
+      res = await withCrumb(auth);
+    }
+    return res;
+  }
+
   // 取指定到期日的 option chain
   // date=YYYY-MM-DD 或 unix ts(秒)
   async getOptionChain(symbol: string, expiry: string): Promise<OptionChain | null> {
     try {
       // 1. 先抓 options 不帶 date 取得可用到期日
-      const rootRes = await fetch(
+      const rootRes = await this.optionsFetch(
         `${OPTIONS_ENDPOINT}/${encodeURIComponent(symbol)}`,
-        { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } },
       );
-      if (!rootRes.ok) {
-        console.warn(`[yahoo] options HTTP ${rootRes.status} for ${symbol}`);
+      if (!rootRes || !rootRes.ok) {
+        console.warn(`[yahoo] options HTTP ${rootRes?.status ?? 'no-auth'} for ${symbol}`);
         return null;
       }
       const rootJson = (await rootRes.json()) as YahooOptionsResponse;
@@ -162,11 +229,10 @@ export class YahooFinanceProvider implements MarketDataProvider {
       }
 
       // 3. 抓指定到期日的 chain
-      const chainRes = await fetch(
+      const chainRes = await this.optionsFetch(
         `${OPTIONS_ENDPOINT}/${encodeURIComponent(symbol)}?date=${bestTs}`,
-        { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } },
       );
-      if (!chainRes.ok) return null;
+      if (!chainRes || !chainRes.ok) return null;
       const chainJson = (await chainRes.json()) as YahooOptionsResponse;
       const result = chainJson.optionChain?.result?.[0];
       const optSet = result?.options?.[0];
