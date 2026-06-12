@@ -20,8 +20,27 @@ const SCOPE_LABEL: Record<ReadingScope, string> = {
   question: '問事',
 };
 
-// === Provider 抽象:(systemPrompt, userMessage) => 完整文字 ===
-type ProviderCall = (systemPrompt: string, userMessage: string) => Promise<string>;
+// 解讀正文上限;推理模型(MiniMax-M3)會先輸出 <think> 思考,需留足空間給思考+正文,
+// 否則正文寫不完就被截斷
+const MAX_TOKENS = 8000;
+
+// === Provider 抽象:(systemPrompt, userMessage) => { 文字, 是否被截斷 } ===
+interface ProviderResult {
+  text: string;
+  truncated: boolean;
+}
+type ProviderCall = (systemPrompt: string, userMessage: string) => Promise<ProviderResult>;
+
+/** 剝除推理模型的 <think>…</think> 區塊(MiniMax-M3 等會把思考過程寫進 content) */
+function stripReasoning(text: string): string {
+  // 1) 移除成對的 <think>…</think>
+  let out = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  // 2) 殘留未閉合的 <think>(被 max_tokens 截斷在思考中)→ 砍掉其後全部,正文視為空
+  const open = out.search(/<think>/i);
+  if (open !== -1) out = out.slice(0, open).trim();
+  // 3) 有些模型用 ```thinking 或前綴,保險起見也清掉開頭殘留標記
+  return out.replace(/^<\/think>/i, '').trim();
+}
 
 function resolveProvider(env: Env): { call: ProviderCall; modelUsed: string } | null {
   const anthropicKey = env.ANTHROPIC_API_KEY;
@@ -35,11 +54,12 @@ function resolveProvider(env: Env): { call: ProviderCall; modelUsed: string } | 
         const r = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-          body: JSON.stringify({ model, system: sp, messages: [{ role: 'user', content: um }], max_tokens: 3000 }),
+          body: JSON.stringify({ model, system: sp, messages: [{ role: 'user', content: um }], max_tokens: MAX_TOKENS }),
         });
         if (!r.ok) throw new Error(`anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
-        const j = (await r.json()) as { content: Array<{ type: string; text?: string }> };
-        return (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n').trim();
+        const j = (await r.json()) as { content: Array<{ type: string; text?: string }>; stop_reason?: string };
+        const text = (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('\n').trim();
+        return { text, truncated: j.stop_reason === 'max_tokens' };
       },
     };
   }
@@ -53,11 +73,14 @@ function resolveProvider(env: Env): { call: ProviderCall; modelUsed: string } | 
         const r = await fetch(`${baseUrl}/chat/completions`, {
           method: 'POST',
           headers: { 'authorization': `Bearer ${minimaxKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model, messages: [{ role: 'system', content: sp }, { role: 'user', content: um }], max_tokens: 3000 }),
+          body: JSON.stringify({ model, messages: [{ role: 'system', content: sp }, { role: 'user', content: um }], max_tokens: MAX_TOKENS }),
         });
         if (!r.ok) throw new Error(`minimax ${r.status}: ${(await r.text()).slice(0, 300)}`);
-        const j = (await r.json()) as { choices: Array<{ message: { content: string } }> };
-        return (j.choices?.[0]?.message?.content ?? '').trim();
+        const j = (await r.json()) as {
+          choices: Array<{ message: { content: string; reasoning_content?: string }; finish_reason?: string }>;
+        };
+        const choice = j.choices?.[0];
+        return { text: (choice?.message?.content ?? '').trim(), truncated: choice?.finish_reason === 'length' };
       },
     };
   }
@@ -158,6 +181,7 @@ function buildSystemPrompt(type: ChartType): string {
     '4. 語氣中立、具建設性、強調自由意志與成長,不宿命、不製造恐懼。',
     '5. 涉及健康、財務、重大人生決定時,提醒命理僅供參考,專業問題請諮詢專業人士。',
     '6. 篇幅適中(約 600–900 字),重點優先,不要冗長堆砌。',
+    '7. 直接輸出解讀正文,不要附上思考過程、排盤推導、前言或自我說明,開頭就是解讀內容。',
   ].join('\n');
 }
 
@@ -224,8 +248,16 @@ export async function generateReading(
   }
   const systemPrompt = buildSystemPrompt(chart.type);
   const userMessage = buildUserMessage(chart, scope, opts);
-  const interpretationMd = await provider.call(systemPrompt, userMessage);
-  if (!interpretationMd) throw new Error('AI 回傳空白內容');
+  const { text, truncated } = await provider.call(systemPrompt, userMessage);
+  const interpretationMd = stripReasoning(text);
+
+  // 截斷在思考中 → 剝完只剩空字串;或正文本身被砍斷 → 報錯讓使用者重試,不存半截解讀
+  if (!interpretationMd) {
+    throw new Error('AI 僅輸出思考內容(可能被截斷),請重試');
+  }
+  if (truncated) {
+    throw new Error('AI 解讀超出長度被截斷,請重試(或縮短問題)');
+  }
   return {
     title: buildTitle(scope, opts),
     interpretationMd,
