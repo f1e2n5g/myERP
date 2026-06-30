@@ -1,10 +1,12 @@
-// Cloudflare Workers config — @erp/api
+// Cloudflare Workers config — @erp/api (API only)
 // Wrangler v4 — see https://developers.cloudflare.com/workers/wrangler/configuration/
-// 單一環境: dev 即正式(沒有 staging / production 拆分)
-//   - 部署 URL:https://personal-erp-api-dev.f1e2n5g.workers.dev
-//   - ALLOW_DEV_AUTH 永遠 true(X-Dev-User 短路,單人開發用)
-//   - ALLOWED_ORIGINS 包含 localhost:5173 (Vite dev) 與 production workers.dev
-//   - secrets 用 wrangler secret put 統一管理
+//
+// 部署拓樸(2026-06-13 改造後):
+//   - SPA: Cloudflare Pages 專案 myerp,域名 erp.fm0416.com
+//   - API: 本 Worker,custom domain api-erp.fm0416.com(env.production.routes)
+//   - dev fallback:personal-erp-api-dev.f1e2n5g.workers.dev(無 custom domain,僅供開發/應急)
+//
+// secrets 用 wrangler secret put 統一管理
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "personal-erp-api",
@@ -15,18 +17,12 @@
   "vars": {
     "ENVIRONMENT": "dev",
     "ALLOW_DEV_AUTH": "true",
-    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173,https://personal-erp-api-dev.f1e2n5g.workers.dev",
+    "ADMIN_USER_IDS": "f1e2n5g",
+    "APP_ORIGIN": "http://127.0.0.1:5173",
+    "INVITE_TTL_DAYS": "14",
+    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173,https://personal-erp-api-dev.f1e2n5g.workers.dev,https://myerp.pages.dev,https://erp.fm0416.com",
     "ACCESS_TEAM_DOMAIN": "dev.placeholder",
     "ACCESS_AUD": "dev-placeholder-aud"
-  },
-
-  // Workers Static Assets — 把 apps/web/dist 整合進同個 Worker
-  // /api/* 走 Hono(fetch handler 顯式分支),其餘走 assets(SPA fallback)
-  "assets": {
-    "directory": "../../apps/web/dist",
-    "binding": "ASSETS",
-    "html_handling": "auto-trailing-slash",
-    "not_found_handling": "single-page-application"
   },
 
   "observability": {
@@ -63,5 +59,61 @@
   ],
   "ai": {
     "binding": "AI"
+  },
+
+  // ===== Production 環境覆寫 =====
+  // 部署指令: pnpm deploy:api:prod
+  //   = npx wrangler deploy -c ./wrangler.jsonc --env production
+  // 首次 deploy 會自動建立 api-erp.fm0416.com 的 custom domain route + SSL 憑證
+  // secrets 用 wrangler secret put,不要放這裡:
+  //   ANTHROPIC_API_KEY / MINIMAX_API_KEY / STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET
+  //   / GITHUB_TOKEN / ACCESS_TEAM_DOMAIN / ACCESS_AUD
+  "env": {
+    "production": {
+      "vars": {
+        "ENVIRONMENT": "production",
+        "ALLOW_DEV_AUTH": "false",
+        "ADMIN_USER_IDS": "f1e2n5g,58f32557-5fc8-5672-bac4-558a9b4c30b5",
+        "ADMIN_EMAILS": "OWNER_EMAIL",
+        "PRIMARY_OWNER_EMAILS": "OWNER_EMAIL",
+        "PRIMARY_OWNER_USER_ID": "f1e2n5g",
+        "APP_ORIGIN": "https://erp.fm0416.com",
+        "INVITE_TTL_DAYS": "14",
+        // ACCESS_TEAM_DOMAIN / ACCESS_AUD / ADMIN_EMAILS 已透過 wrangler secret put 設定，secrets 會覆蓋 vars
+        "ACCESS_TEAM_DOMAIN": "aciemind.cloudflareaccess.com",
+        "ACCESS_AUD": "afaf174a7d1c385d5f5b71b8b415f0070e3e3176ce7d2d19a655d0808aad5e3b",
+        "ALLOWED_ORIGINS": "https://erp.fm0416.com,https://myerp.pages.dev"
+      },
+      "routes": [
+        { "pattern": "api-erp.fm0416.com/*", "zone_name": "fm0416.com" }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "erp-db",
+          "database_id": "0448cd25-5568-46e8-b432-89a33f753cd1",
+          "migrations_dir": "../../packages/db/migrations"
+        },
+        {
+          "binding": "DIARY_DB",
+          "database_name": "diary-db",
+          "database_id": "e127a91c-8e85-4b1b-b302-264c38648340"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "STORAGE", "bucket_name": "erp-files" },
+        { "binding": "DIARY_R2", "bucket_name": "diary-attachments" },
+        { "binding": "ERP_R2", "bucket_name": "erp-attachments" }
+      ],
+      "kv_namespaces": [
+        { "binding": "KV", "id": "01e0a1532f254e15bbd0a14a98fbc768" }
+      ],
+      "vectorize": [
+        { "binding": "MEMORY", "index_name": "erp-semantic" }
+      ],
+      "ai": {
+        "binding": "AI"
+      }
+    }
   }
 }
